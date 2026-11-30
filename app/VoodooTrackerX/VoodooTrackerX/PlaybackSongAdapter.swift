@@ -1104,11 +1104,12 @@ enum PlaybackSongSyntheticAdapter {
                 terminalAudibleCheckpoint: { terminalAudible = $0 })
         } else { plan.xmEnvelopeTimeline = envelope }
         if isCancelled?() == true { return nil }
-        admitFinePitchPublications(in: &plan, ordinaryDelayedVibratoIndices: context.ordinaryDelayedVibratoIndices,
+        let scalarAdmissionChanged = admitSourcePublications(in: &plan, ordinaryDelayedVibratoIndices: context.ordinaryDelayedVibratoIndices,
             profileSession: profileSession, oracle: eligibilityOracle, continuationSeed: continuation?.pitch ?? [:])
-        // Eligibility must see managed envelope/release lifetime. Only completed
-        // cold-500 sources require rebuilding targets after gain admission changes.
-        if excludeCompletedCold500Publications(from: &plan, continuationSeed: continuation?.pitch ?? [:]) {
+        // Eligibility sees managed release lifetime before rebuilding final targets;
+        // neither legacy gain delivery nor final output may address a completed source.
+        let cold500AdmissionChanged = excludeCompletedCold500Publications(from: &plan, continuationSeed: continuation?.pitch ?? [:])
+        if scalarAdmissionChanged || cold500AdmissionChanged {
             if let continuation {
                 plan = .init(continuing: plan, envelope: envelope, audibleSeed: continuation.audible,
                     importedEventIndices: continuation.importedEventIndices, batchStartFrame: continuation.batchStartFrame,
@@ -1143,17 +1144,20 @@ enum PlaybackSongSyntheticAdapter {
         return plan
     }
 
-    /// Admits fine/extra-fine and ordinary delayed Bx writes against the existing source lifetime.
-    private static func admitFinePitchPublications(in plan: inout PlaybackSongSyntheticPlan,
+    /// Admits pitch and ordinary key-off scalar writes through one existing source-lifetime index.
+    private static func admitSourcePublications(in plan: inout PlaybackSongSyntheticPlan,
         ordinaryDelayedVibratoIndices: [Int],
         profileSession: AdapterPlanProfileSession?, oracle: ((Int, Int, PlaybackSongSyntheticPlan) -> Bool)?,
-        continuationSeed: [Int: PlaybackSongOfflineRenderer.PitchSourceHistory.Checkpoint] = [:]) {
+        continuationSeed: [Int: PlaybackSongOfflineRenderer.PitchSourceHistory.Checkpoint] = [:]) -> Bool {
         let start = profileSession?.beginPhase(), buildStart = profileSession?.beginPhase()
+        let hasScalarQueries = plan.diagnostics.voiceStateUpdates.contains {
+            $0.cellNote == 97 && $0.activeVoiceUpdated && isOrdinaryKeyOffScalarCommand($0.command)
+        }
         let hasQueries = plan.diagnostics.finePortamentoUpEffects.contains { $0.applied && !$0.appliedToInitialPlaybackStep && $0.activeEventIndex != nil } ||
             plan.diagnostics.finePortamentoDownEffects.contains { $0.applied && !$0.appliedToInitialPlaybackStep && $0.activeEventIndex != nil } ||
             plan.diagnostics.extraFinePortamentoEffects.contains { $0.applied && !$0.appliedToInitialPlaybackStep && $0.activeEventIndex != nil } ||
             ordinaryDelayedVibratoIndices.contains { !plan.diagnostics.vibratoEffects[$0].stepUpdates.isEmpty } ||
-            !plan.instrumentAutovibratoRequests.isEmpty
+            !plan.instrumentAutovibratoRequests.isEmpty || hasScalarQueries
         let work = profileSession == nil ? nil : PlaybackSongOfflineRenderer.PitchSourceHistory.Work()
         // Admission only removes writes to an already dead source. Its earlier, eligible
         // positive-step prefix is unchanged, so this immutable projection stays valid.
@@ -1171,6 +1175,19 @@ enum PlaybackSongSyntheticAdapter {
             queryCount += 1
             return oracle?(event, frame, plan) ?? PlaybackSongOfflineRenderer.hasActiveSource(
                 eventIndex: event, at: frame, plan: plan, pitchHistory: history)
+        }
+        var scalarAdmissionChanged = false
+        if hasScalarQueries {
+            for index in plan.diagnostics.voiceStateUpdates.indices {
+                let update = plan.diagnostics.voiceStateUpdates[index]
+                guard update.cellNote == 97, update.activeVoiceUpdated,
+                      isOrdinaryKeyOffScalarCommand(update.command), let event = update.activeEventIndex,
+                      !eligibleSource(event, update.scheduledFrame, plan) else { continue }
+                // Keep channel state and historical identity, but publish neither a
+                // generic gain command nor an audible target to an expired generation.
+                plan.diagnostics.voiceStateUpdates[index].activeVoiceUpdated = false
+                scalarAdmissionChanged = true
+            }
         }
         for index in plan.diagnostics.finePortamentoUpEffects.indices {
             let command = plan.diagnostics.finePortamentoUpEffects[index]
@@ -1233,6 +1250,7 @@ enum PlaybackSongSyntheticAdapter {
             .init("eligibility_query_count", queryCount), .init("position_lookup_count", work?.lookupCount ?? 0),
             .init("position_entries_visited", work?.entriesVisited ?? 0)
         ])
+        return scalarAdmissionChanged
     }
 
     /// Keeps cold-500 semantic execution while excluding completed sources from C gain scheduling.

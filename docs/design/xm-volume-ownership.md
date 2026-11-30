@@ -250,16 +250,39 @@ released key state. Disabled and enabled-envelope consumers retain their actual
 cold segments rather than fabricating unity. Completed sources stay completed,
 and declared empty routes preserve exact headers without first-playable fallback.
 
+### Ordinary key-off retained scalar publication
+
+Ordinary note97 without EDx admits its applied scalar writers against the exact
+retained sounding event. Cached defaults, column setters/fine volume and legal
+effect-column volume writers feed the existing final-output fold in G24 order;
+existing nonzero-tick slide eligibility is unchanged. Selected instrument memory
+never replaces sounding sample identity or its cached defaults. The final target
+consumes channel output/global gain, semantic Q8 envelope and fadeout once.
+For output 32, Q8 12288 and fadeout 32512, the mono target is
+`(32/64) * (12288/16384) * (32512/32768) = 0.3720703125`.
+
+Disabled-envelope zero precedes admitted defaults and explicit writers. Existing
+quick setter and ordinary tick ramps, pan projection, pitch, release clocks and
+source lifetime remain authoritative; no new gain owner, reset or source is
+introduced. Source-less writes stay unbound. The existing source-lifetime index
+also checks newly admitted scalars before either generic gain or final-output
+delivery; completed/retiring generations retain historical identity without a
+publication grant. [OrdinaryKeyOffScalarTests](../../tests/vtx_render_bounded_xm/OrdinaryKeyOffScalarTests.swift)
+pins independent targets/PCM, conflicts, both modes/rates and bounded continuation.
+This bounded publication contract is CLOSED after local qualification;
+submitted-head CI, physical native qualification and Gregory's listening/merge
+remain acceptance gates. Decorated ED scalar admission/timing and K20 held zero
+remain OPEN for Codex's separate contracts and Gregory's policy disposition.
+
 ### Pure delayed key-off
 
 Bare note97+ED0...EDF is an approved release-only path: zero instrument and
 volume bytes admit release at each eligible local tick, including held ED0 zero
 phases. It uses the existing causal release decision, preserves the first release
 origin, and never resets or creates a source. Out-of-speed requests do nothing;
-ordinary note97 stays immediate. Decorated ED cells, ordinary note97 scalar-output
-binding and K20 held-zero dispatch are separate residual contracts.
-The bounded implementation is CLOSED; submitted-head qualification, Gregory's
-listening and merge remain acceptance gates for this intentionally different policy.
+ordinary note97 stays immediate. The accepted bounded pure-release contract is
+CLOSED. Decorated ED cells and K20 held-zero dispatch remain separate residual
+contracts; ordinary scalar publication has its own bounded closure above.
 
 ### Delayed instrument-only ED1...EDF (G23)
 

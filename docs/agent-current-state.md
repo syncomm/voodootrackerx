@@ -239,10 +239,14 @@ host.
 - Bare note97+EDx with zero instrument/volume bytes releases at its eligible
   local tick under the approved pure-release policy. ED0 includes fresh and held
   local zero; out-of-speed requests never dispatch. Existing release clocks and
-  source/cursor identity continue without reset or re-key. Decorated ED cells,
-  ordinary note97 scalar publication and K20 held zero remain separate residuals.
-  The bounded pure-release implementation is CLOSED; its precedence parent stays
-  PARTIAL. Submitted-head qualification, Gregory's listening and merge remain required.
+  source/cursor identity continue without reset or re-key. The accepted bounded
+  pure-release contract is CLOSED. Ordinary note97 without EDx now publishes its
+  accepted final scalar to the retained sounding event through the existing
+  writer/output path. Its bounded publication contract is CLOSED after local
+  qualification; submitted-head CI, physical native qualification and Gregory's
+  listening/merge remain required. The precedence parent stays PARTIAL; decorated
+  ED policy and K20 held zero remain OPEN, owned by Codex's separate contracts and
+  Gregory's policy disposition.
 - Ordinary volume-column `6x/7x` slides update base/output on nonzero ticks of
   the effective Fxx row speed, including silent channel state. Speed 1 has no
   slide; zero amounts restore output without memory. Fine `8x/9x` stay at tick

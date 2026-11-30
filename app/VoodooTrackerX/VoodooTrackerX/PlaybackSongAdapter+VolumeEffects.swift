@@ -1371,6 +1371,17 @@ extension PlaybackSongSyntheticAdapter {
         }
     }
 
+    /// Ordinary release admits these scalar writers; later tick writers retain their existing eligibility.
+    static func isOrdinaryKeyOffScalarCommand(_ command: PlaybackSongSyntheticVoiceStateUpdateCommand) -> Bool {
+        switch command {
+        case .instrumentDefaultVolume, .cxxSetVolume, .eaxFineVolumeSlideUp, .ebxFineVolumeSlideDown:
+            return true
+        case .volumeColumn(.setVolume), .volumeColumn(.fineVolumeSlideDown), .volumeColumn(.fineVolumeSlideUp):
+            return true
+        default: return false
+        }
+    }
+
     private static func globalVolumeChannelTarget(source: PlaybackPosition, channel: Int, row: Int, tick: Int,
         frame: Int, state: ChannelState, globalVolume: Int, gxxReason: String? = nil) -> PlaybackSongSyntheticVoiceStateUpdateDiagnostic {
         voiceStateUpdateDiagnostic(source: source, channelIndex: channel, syntheticRow: row, syntheticTick: tick,
@@ -1534,9 +1545,15 @@ extension PlaybackSongSyntheticAdapter {
             (1...96).contains(cell.note) &&
             isTonePortamentoEffect(cell) &&
             channelStateBefore.activeEventIndex != nil
+        // Ordinary release retains the sounding source. Its accepted scalar writers
+        // publish after release/default restoration through the same gain owner.
+        // Decorated ED timing/default policy remains outside this admission.
+        let ordinaryKeyOffScalarWriter = cell.note == 97 &&
+            !(cell.effectType == 14 && cell.effectParam >> 4 == 0x0D) &&
+            isOrdinaryKeyOffScalarCommand(command)
         let canUpdateActiveVoice = activeVoiceUpdatedOverride ?? (
             status == .applied &&
-                (cell.note == 0 || sameCellTonePortamentoNoRetrigger) &&
+                (cell.note == 0 || sameCellTonePortamentoNoRetrigger || ordinaryKeyOffScalarWriter) &&
                 channelStateBefore.activeEventIndex != nil &&
                 activeSampleVolumeBefore != nil
         )

@@ -1070,9 +1070,13 @@ support alone does not close these domains:
   a new source. Out-of-speed delays never release. This approved musical policy
   intentionally differs from the pinned modern clone's release-then-reset/re-key.
   [PureDelayedKeyOffTests](../tests/vtx_render_bounded_xm/PureDelayedKeyOffTests.swift)
-  pins timing, Q8/fadeout, routes and C output. Decorated ED release cells, ordinary
-  note97 retained scalar publication and K20 held-zero dispatch remain separately
-  owned residuals; G23/G24/G35/G38 retain their bounded authorities.
+  pins timing, Q8/fadeout, routes and C output. Ordinary note97 without EDx now
+  publishes its accepted G24 scalar on the retained sounding event; the
+  [bounded publication contract](design/xm-volume-ownership.md#ordinary-key-off-retained-scalar-publication)
+  is CLOSED after local qualification, pending submitted-head CI, physical native
+  qualification and Gregory's listening/merge. Decorated ED and K20 held-zero
+  policy remain OPEN under separate Codex/Gregory contracts; the parent stays
+  PARTIAL and G23/G24/G35/G38 retain their bounded authorities.
 
 See [volume ownership](design/xm-volume-ownership.md) and
 [reset/output targets](design/xm-reset-output-ramp.md) for retained policies and

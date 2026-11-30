@@ -1,6 +1,7 @@
 import contextlib
 import copy
 import importlib.util
+import hashlib
 import io
 import json
 import os
@@ -46,7 +47,8 @@ class ClassificationTests(unittest.TestCase):
                 self.assertTrue(result["files_complete"])
                 self.assertTrue(result["immutable_diff_verified"])
         for path in ["app/README.md", "app/Engine.swift", "core/parser.c", "Package.swift",
-                     ".github/README.md", ".github/scripts/issue516-loop-native-ci.py",
+                     ".github/README.md", ".github/workflows/issue516-loop-native.yml",
+                     ".github/scripts/issue516-loop-native-ci.py",
                      ".github/scripts/native-workload-policy.py", "tools/native_workload_policy_tests.py",
                      "tests/reference-xm/fixture.xm", "scripts/check.sh", ".swift-version", "AGENTS.md",
                      "art/logo.png", "unknown.md", "docs/tool.py", "docs/input.xm", "docs/../app/a.md",
@@ -132,87 +134,144 @@ class ClassificationTests(unittest.TestCase):
 
 
 class WorkflowSourceTests(unittest.TestCase):
-    def expression(self, expression, kind, decision="", head=HEAD, run="101"):
-        values = {"github.event.pull_request.head.sha": head, "github.event.pull_request.number": 7,
-                  "github.event_name": kind, "steps.policy.outputs.required": decision,
-                  "github.workflow": "issue516-loop-native", "github.run_id": run}
-        expression = expression.strip().removeprefix("${{").removesuffix("}}")
-        for key, value in values.items():
-            expression = expression.replace(key, repr(value))
-        return eval(expression.replace("&&", " and ").replace("||", " or "),
-                    {"__builtins__": {}, "format": lambda template, *args: template.format(*args)})
+    def workflow(self):
+        return (ROOT / ".github/workflows/issue516-loop-native.yml").read_text()
 
-    def test_stable_check_and_actual_native_step_condition_fail_closed(self):
-        workflow = (ROOT / ".github/workflows/issue516-loop-native.yml").read_text()
+    def expression(self, expression, kind, candidate=HEAD, run="101"):
+        values = {"github.event_name": kind, "inputs.candidate_sha": candidate,
+                  "github.sha": WORKFLOW, "github.workflow": "issue516-loop-native", "github.run_id": run}
+        def evaluate(match):
+            text = match[1].strip()
+            for key, value in values.items():
+                text = text.replace(key, repr(value))
+            return eval(text.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
+        matches = list(re.finditer(r"\$\{\{(.*?)\}\}", expression))
+        if len(matches) == 1 and matches[0].group() == expression.strip():
+            return evaluate(matches[0])
+        return re.sub(r"\$\{\{(.*?)\}\}", lambda match: str(evaluate(match)), expression)
+
+    def test_only_weekly_and_required_explicit_sha_dispatch_trigger_hosted_native(self):
+        workflow = self.workflow()
+        # Quote on so YAML 1.1 readers also retain the GitHub event mapping key.
+        events = workflow.split('"on":\n', 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(set(re.findall(r"^  (\w+):", events, re.M)), {"schedule", "workflow_dispatch"})
+        self.assertEqual(re.findall(r"cron: '([^']+)'", events), ["23 7 * * 1"])
+        self.assertIn("      candidate_sha:", events)
+        self.assertIn("        required: true\n        type: string", events)
+        self.assertNotIn("pull_request:", events)
+        self.assertNotIn("pull_request_target:", events)
+
+    def test_full_helper_step_and_artifact_retention_are_unconditional(self):
+        workflow = self.workflow()
         self.assertIn("name: issue516-loop-native\n", workflow)
         self.assertIn("    name: Loop continuation arm64 ASan and Release\n", workflow)
-        self.assertNotRegex(workflow, r"(?m)^    if:|^\s+paths(?:-ignore)?:")
-        condition = re.search(r"name: Qualify submitted native workload and optimized guards\n\s+if: (.*)", workflow)[1]
-        for kind in ["pull_request", "workflow_dispatch", "schedule"]:
-            for decision in ["true", "false", "", "unknown"]:
-                self.assertEqual(self.expression(condition, kind, decision),
-                                 kind != "pull_request" or decision != "false")
-        self.assertIn("set -euo pipefail", workflow)
-        self.assertIn("if: always()", workflow)
+        self.assertIn("    timeout-minutes: 90\n", workflow)
+        self.assertIn("permissions:\n  contents: read\n  pull-requests: read\n", workflow)
+        self.assertNotRegex(workflow, r"(?m)^    if:|^\s+paths(?:-ignore)?:|continue-on-error:")
+        step = workflow.split("      - name: Qualify submitted native workload and optimized guards\n", 1)[1]
+        step, artifact = step.split("      - name: Preserve public synthetic CI evidence\n", 1)
+        self.assertNotIn("if:", step)
+        self.assertNotIn("steps.policy", workflow)
+        self.assertNotIn("Classify complete PR", workflow)
+        self.assertIn("set -euo pipefail", step)
+        self.assertIn('env GITHUB_EVENT_PATH="$NATIVE_POLICY_DIR/helper-event.json"', step)
+        self.assertIn('python3 .github/scripts/issue516-loop-native-ci.py | tee "$NATIVE_POLICY_DIR/native.log"', step)
+        self.assertIn("if: always()", artifact)
+        self.assertIn("uses: actions/upload-artifact@v4", artifact)
+        self.assertIn("issue516-native-evidence-${{ github.run_id }}-${{ github.run_attempt }}", artifact)
+        self.assertIn("/private/tmp/vtx-loop-native-ci-*", artifact)
+        self.assertIn("/private/tmp/vtx-native-policy", artifact)
 
-    def test_concurrency_cannot_cancel_a_different_head_or_manual_release_run(self):
-        workflow = (ROOT / ".github/workflows/issue516-loop-native.yml").read_text()
+    def test_manual_and_scheduled_runs_cannot_cancel_one_another(self):
+        workflow = self.workflow()
         group = re.search(r"\n      group: (.*)", workflow)[1]
-        cancel = re.search(r"\n      cancel-in-progress: (.*)", workflow)[1]
-        suffix = group.split("-", 1)[1]
-        groups = [self.expression(suffix, "pull_request", head=HEAD),
-                  self.expression(suffix, "pull_request", head=BASE),
-                  self.expression(suffix, "workflow_dispatch", run="101"),
-                  self.expression(suffix, "workflow_dispatch", run="102"),
-                  self.expression(suffix, "schedule", run="103")]
+        self.assertIn("      cancel-in-progress: false\n", workflow)
+        groups = [self.expression(group, kind, run=run) for kind, run in
+                  [("workflow_dispatch", "101"), ("workflow_dispatch", "102"), ("schedule", "103")]]
         self.assertEqual(len(set(groups)), len(groups))
-        self.assertTrue(self.expression(cancel, "pull_request"))
-        self.assertFalse(self.expression(cancel, "workflow_dispatch"))
-        self.assertFalse(self.expression(cancel, "schedule"))
+        self.assertEqual(groups[0], "issue516-loop-native-full-101")
 
-    def prepare(self, kind, *, candidate=HEAD, actual=None, source=None, ref="refs/heads/main"):
-        workflow = (ROOT / ".github/workflows/issue516-loop-native.yml").read_text()
-        match = re.search(r"python3 - <<'PY'\n(.*?)\n\s+PY", workflow, re.S)
+    def test_checkout_expression_selects_candidate_or_exact_scheduled_sha(self):
+        workflow = self.workflow()
+        expression = re.search(r"NATIVE_SOURCE_SHA: (.*)", workflow)[1]
+        self.assertEqual(self.expression(expression, "workflow_dispatch", candidate=HEAD), HEAD)
+        self.assertEqual(self.expression(expression, "schedule", candidate=BASE), WORKFLOW)
+        self.assertNotIn("github.event.pull_request", workflow)
+        self.assertIn("ref: ${{ env.NATIVE_SOURCE_SHA }}", workflow)
+
+    def test_ordinary_pr_checks_and_default_worker_remain_active_and_r1_retired(self):
+        basic = (ROOT / ".github/workflows/basic-checks.yml").read_text()
+        self.assertIn("  pull_request:\n    branches: [main]", basic)
+        for name in ["macos-checks:", "rowstack1-arm64-asan:", "Run tracked private/artifact leak scan",
+                     "Run Python tool tests", "Run unit tests", "Run core parser tests", "Run render tool tests"]:
+            self.assertIn(name, basic)
+        self.assertIn("-enableAddressSanitizer YES", basic)
+        self.assertIn("-only-testing:VoodooTrackerXTests/PlaybackEngineTests/"
+                      "testProductionPreparationDefaultOriginEventsAndNativePCMAreExactInBothModesAndRates", basic)
+        self.assertIn("if: github.event_name == 'pull_request' && github.event.pull_request.number == 551", basic)
+
+    def prepare(self, kind, *, candidate=HEAD, actual=None, source=None, ref="refs/heads/main", payload=None):
+        match = re.search(r"python3 - <<'PY'\n(.*?)\n\s+PY", self.workflow(), re.S)
         self.assertIsNotNone(match)
         program = textwrap.dedent(match[1])
         directory = tempfile.TemporaryDirectory(prefix="vtx-policy-source-", dir="/private/tmp")
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
-        payload = event() if kind == "pull_request" else {"inputs": {"candidate_sha": candidate}}
-        (root / "event.json").write_text(json.dumps(payload))
+        event_payload = {"inputs": {"candidate_sha": candidate}} if payload is None else payload
+        raw = json.dumps(event_payload).encode()
+        (root / "event.json").write_bytes(raw)
         expected = WORKFLOW if kind == "schedule" else candidate
         env = {"GITHUB_EVENT_NAME": kind, "GITHUB_EVENT_PATH": str(root / "event.json"),
-               "GITHUB_SHA": WORKFLOW, "GITHUB_REF": ref, "GITHUB_WORKFLOW_SHA": WORKFLOW,
-               "NATIVE_SOURCE_SHA": source or expected, "NATIVE_POLICY_DIR": str(root)}
+               "GITHUB_SHA": WORKFLOW, "GITHUB_REF": ref, "GITHUB_WORKFLOW_SHA": BASE,
+               "NATIVE_SOURCE_SHA": expected if source is None else source, "NATIVE_POLICY_DIR": str(root)}
         with mock.patch.dict(os.environ, env), \
-                mock.patch("subprocess.check_output", return_value=actual or expected), \
+                mock.patch("subprocess.check_output", return_value=expected if actual is None else actual), \
                 contextlib.redirect_stdout(io.StringIO()):
-            exec(compile(program, "workflow-source-validation", "exec"), {})
+            try:
+                exec(compile(program, "workflow-source-validation", "exec"), {})
+            except (ValueError, KeyError, TypeError):
+                self.assertFalse((root / "source.json").exists())
+                self.assertFalse((root / "helper-event.json").exists())
+                raise
         return root
 
-    def test_pr_schedule_manual_and_tagged_candidate_bind_actual_source(self):
-        for kind, ref, expected in [("pull_request", "refs/pull/7/merge", HEAD),
-                                    ("schedule", "refs/heads/main", WORKFLOW),
+    def test_schedule_manual_and_tagged_dispatch_keep_exact_source_and_original_event(self):
+        for kind, ref, expected in [("schedule", "refs/heads/main", WORKFLOW),
                                     ("workflow_dispatch", "refs/heads/main", HEAD),
                                     ("workflow_dispatch", "refs/tags/example-rc", HEAD)]:
             root = self.prepare(kind, ref=ref)
             proof = json.loads((root / "source.json").read_text())
-            self.assertEqual(proof["source_sha"], expected)
-            self.assertEqual(proof["event"], kind)
+            self.assertEqual(proof, {"event": kind, "source_sha": expected, "event_sha": WORKFLOW,
+                                    "workflow_sha": BASE, "original_event_sha256": hashlib.sha256((root / "event.json").read_bytes()).hexdigest()})
             envelope = json.loads((root / "helper-event.json").read_text())
-            self.assertEqual(envelope["pull_request"]["head"]["sha"], expected)
-            self.assertEqual(envelope["native_source"], proof)
-            self.assertTrue(json.loads((root / "classification.json").read_text())["required"])
+            self.assertEqual(envelope, {"pull_request": {"head": {"sha": expected}}, "native_source": proof})
+            report = json.loads((root / "classification.json").read_text())
+            self.assertTrue(report["required"])
+            self.assertEqual(report["status"], "NATIVE_REQUIRED")
+            self.assertEqual(report["reason"], "event-always-full")
 
-    def test_ambiguous_missing_branch_tag_or_wrong_checkout_cannot_attest(self):
-        for candidate in ["", "main", "refs/tags/example-rc", "a" * 39, HEAD + "\n"]:
+    def test_malformed_missing_or_non_sha_manual_inputs_cannot_attest(self):
+        for candidate in ["", "main", "refs/tags/example-rc", "a" * 39, "a" * 41, "A" * 40, HEAD + "\n"]:
             with self.subTest(candidate=candidate), self.assertRaises((ValueError, KeyError)):
                 self.prepare("workflow_dispatch", candidate=candidate)
-        for kind in ["pull_request", "schedule", "workflow_dispatch"]:
+        for payload in [{}, {"inputs": {}}, {"inputs": {"candidate_sha": None}}, {"inputs": {"candidate_sha": 123}}]:
+            with self.subTest(payload=payload), self.assertRaises((ValueError, KeyError)):
+                self.prepare("workflow_dispatch", payload=payload)
+
+    def test_wrong_checkout_or_source_selection_cannot_attest(self):
+        for kind in ["schedule", "workflow_dispatch"]:
+            for actual in [BASE, ""]:
+                with self.subTest(kind=kind, actual=actual), self.assertRaises(ValueError):
+                    self.prepare(kind, actual=actual)
             with self.subTest(kind=kind), self.assertRaises(ValueError):
-                self.prepare(kind, actual=BASE)
-        with self.assertRaises(ValueError):
-            self.prepare("pull_request", source=WORKFLOW)
+                self.prepare(kind, source=BASE)
+
+    def test_schedule_ignores_payload_candidates_and_pr_or_other_events_are_refused(self):
+        root = self.prepare("schedule", payload=event())
+        self.assertEqual(json.loads((root / "source.json").read_text())["source_sha"], WORKFLOW)
+        for kind in ["pull_request", "pull_request_target", "push", "release", "unknown"]:
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                self.prepare(kind, payload=event())
 
 
 if __name__ == "__main__":

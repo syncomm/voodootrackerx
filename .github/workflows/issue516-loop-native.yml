@@ -1,8 +1,6 @@
 name: issue516-loop-native
 
-on:
-  pull_request:
-    branches: [main]
+"on":
   workflow_dispatch:
     inputs:
       candidate_sha:
@@ -21,12 +19,12 @@ jobs:
     name: Loop continuation arm64 ASan and Release
     runs-on: macos-latest
     timeout-minutes: 90
-    # Different heads stay isolated: rerunning an old head must not cancel current checks.
+    # Each explicit or scheduled run stays isolated and cannot cancel another.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('full-{0}', github.run_id) }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: ${{ github.workflow }}-full-${{ github.run_id }}
+      cancel-in-progress: false
     env:
-      NATIVE_SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_sha || github.event.pull_request.head.sha || github.sha }}
+      NATIVE_SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_sha || github.sha }}
       NATIVE_POLICY_DIR: /private/tmp/vtx-native-policy
     steps:
       - uses: actions/checkout@v5
@@ -38,9 +36,7 @@ jobs:
           import hashlib, json, os, pathlib, re, subprocess
           raw = pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_bytes()
           event, kind = json.loads(raw), os.environ['GITHUB_EVENT_NAME']
-          if kind == 'pull_request':
-              expected = event['pull_request']['head']['sha']
-          elif kind == 'workflow_dispatch':
+          if kind == 'workflow_dispatch':
               expected = event['inputs']['candidate_sha']
           elif kind == 'schedule':
               expected = os.environ['GITHUB_SHA']
@@ -62,14 +58,7 @@ jobs:
           (root / 'classification.json').write_text(json.dumps(report, sort_keys=True) + '\n')
           print(json.dumps(proof, sort_keys=True))
           PY
-      - name: Classify complete PR change list
-        id: policy
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/native-workload-policy.py
       - name: Qualify submitted native workload and optimized guards
-        if: github.event_name != 'pull_request' || steps.policy.outputs.required != 'false'
         shell: bash
         run: |
           set -euo pipefail

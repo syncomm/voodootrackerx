@@ -1,20 +1,24 @@
 # Native CI workload policy
 
-The `issue516-loop-native` workflow always creates its `continuation` job named
-**Loop continuation arm64 ASan and Release** for PRs targeting main. Classification
-happens inside that job; there are no workflow path filters or job-level skips.
-Ordinary checks and ROWSTACK1 remain unchanged. No branch protection is modified.
+Full native PR admission uses the [manual physical runbook](../native-qualification.md).
+Ordinary hosted `basic-checks`, `macos-checks` and ROWSTACK1 remain mandatory;
+retired R1 stays inactive. The `issue516-loop-native` hosted workflow retains only
+weekly and explicit-SHA manual runs. Its job remains named **Loop continuation
+arm64 ASan and Release**, and both events always execute the complete workload.
+Manual admission is maintainer-enforced, not a GitHub required status. No branch
+protection or ruleset is changed.
 
 | Change or event | Native workload |
 | --- | --- |
-| Only `README.md` or canonical `docs/**/*.md` paths | `NATIVE_NOT_REQUIRED` after verified complete PR-file acquisition; only the expensive step is skipped. No native tests are claimed. |
+| PR with only `README.md` or canonical `docs/**/*.md` paths | Manual full native may be omitted only after `NATIVE_NOT_REQUIRED` from the unchanged strict classifier. No native tests are claimed. |
 | App, core/parser/mixer, tests/fixtures, packages, `.github`, classifier/tests, scripts, tooling, artwork, configuration or any other path | Full qualification. Markdown outside the explicit allowlist also requires full qualification. |
 | Mixed changes or rename crossing the allowlist | Full qualification; both old and new names are checked. Deletes retain their original path. |
-| Missing, partial, duplicate, malformed, raced or unavailable change-list data | Full qualification; classification/publication failures cannot make the job green. |
+| Missing, partial, duplicate, malformed, raced or unavailable change-list data | Full physical qualification; uncertainty grants no exemption or passing status. |
 | Weekly Monday 07:23 UTC schedule | Full qualification of the event's exact default-branch SHA, regardless of changed paths. |
 | Manual dispatch / release candidate | Full qualification of the required explicit 40-character lowercase `candidate_sha`. A branch or tag name is refused. |
 
-The dependency-free classifier requests every page of the PR files, not the last
+The dependency-free classifier is retained for manual PR-scope review and its
+historical harness compatibility. It requests every page of the PR files, not the last
 commit's diff. It requires the API's independent file count and unchanged head,
 base and count before/after acquisition. More than the API's 3,000-file limit is
 full qualification. Before skipping, the file records must also match an immutable
@@ -40,10 +44,14 @@ non-native app execution. The same
 source, sanitizer, process/image/options, progress/retirement and trap assertions
 remain required. `pipefail` preserves native failures while retaining `native.log`.
 Evidence upload uses `always()`, including source and classification receipts.
-The #554 physical arm64/cold-host qualification remains independently OPEN;
-a relevant failure is never converted to a documentation skip.
+Physical admission preserves the same full workload and independently pinned
+verification. Strict global idle/cold qualification and VTX-D1-001 remain separate;
+#566 remains OPEN and freeze/v0.5 remain HOLD. A relevant failure is never converted
+to a Markdown exemption. Preserve and assess hosted red evidence without claiming
+sole environmental cause, automatic fallback or retry-until-green.
 
-PR checkout uses the submitted head, schedule uses `github.sha`, and dispatch
+Physical PR admission binds head/tree/base/merge-base/synthetic integration and
+ordinary CI as the runbook requires. Hosted schedule uses `github.sha`, and dispatch
 uses `candidate_sha`. An independent workflow step verifies the full SHA against
 the real event/input and actual Git HEAD before executing repository Python.
 The legacy helper accepts only `pull_request.head.sha`; a clearly marked derived
@@ -51,14 +59,13 @@ The legacy helper accepts only `pull_request.head.sha`; a clearly marked derived
 `source.json` retains the actual event kind, event/workflow SHAs and original event
 hash. The compatibility envelope does not represent manual/scheduled runs as PRs.
 
-Concurrency cancels duplicate PR runs only for the **same PR and head**. Distinct
-heads are isolated: rerunning an old head cannot cancel the current required check.
-Cross-head cancellation is deferred rather than risking that counterexample.
-Manual and scheduled runs each have a unique run-ID group and are never canceled
-by this policy. They cannot replace a required PR check.
+Manual and scheduled hosted runs each have a unique run-ID concurrency group with
+`cancel-in-progress: false`. No PR event or PR-only classification branch remains
+in this hosted workflow. These runs do not replace exact-source physical PR
+admission or ordinary PR checks; their green or red evidence retains its own scope.
 
-For an exact release candidate, resolve a reviewed candidate commit or tag locally
-and dispatch the workflow definition from main after this policy is merged:
+For an explicitly approved hosted release-candidate run, resolve the reviewed
+commit or tag locally and dispatch the workflow definition from main after merge:
 
 ```sh
 vtx_rc_ref='example-release-candidate'

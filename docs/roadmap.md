@@ -169,8 +169,8 @@ bounded contracts; they do not establish full command or audible parity.
   unknown cyclic SONG TIME and exact finite end/tail/cache behavior stay separate.
   The [ordinary playback contract](design/ordinary-cold-start-continuation.md)
   owns the scope. Acceptance requires submitted-head native/normal CI (Codex) and
-  Gregory's listening review/merge; #554 physical/native-host qualification remains
-  a distinct gate.
+  Gregory's listening review/merge; #566 and strict global idle/cold qualification
+  remain separate.
 - The same bounded contract uses the native C head for normal/Loop live position,
   Stop/Pause capture and resume context. End timers wait for the actual mapped
   song/tail deadline. UI polling is not a second musical clock; AUv3 remains
@@ -187,10 +187,13 @@ bounded contracts; they do not establish full command or audible parity.
 
 ### Outstanding milestones
 
-- Bounded pure note97+EDx release is accepted. Ordinary note97 retained scalar
-  publication is CLOSED after local qualification, with submitted-head CI,
-  physical native qualification and Gregory's listening/merge still required.
-  Next decide decorated ED and K20 held-zero precedence, then F00; the parent
+- Bounded pure note97+EDx release and ordinary note97 retained scalar publication
+  are CLOSED. [Manual physical native admission](native-qualification.md) is the
+  primary full native PR gate, with ordinary hosted CI and the strict Markdown-only
+  exception preserved; hosted native retains weekly and explicit-SHA manual runs.
+  Existing submitted-head native requirements use this gate; other release gates
+  remain separate.
+  Next is Wave A1C decorated ED policy, then K20 and F00; the precedence parent
   remains PARTIAL. Codex owns focused qualification; Gregory owns policy and acceptance.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.

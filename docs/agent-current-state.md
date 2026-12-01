@@ -19,6 +19,16 @@ VTX remains an alpha-quality, native AppKit XM-style tracker. The VTX 1.0 goal i
 a self-contained sample/instrument composition workflow, not a DAW or plug-in
 host.
 
+## Qualification policy
+
+Full native PR qualification uses the [manual physical admission gate](native-qualification.md),
+with the unchanged strict Markdown-only scope exception. Ordinary hosted PR
+checks and ROWSTACK1 remain required. Weekly and explicit-SHA hosted native runs
+remain full workloads; automatic hosted native PR dispatch is retired. Manual
+admission is maintainer-enforced, not a GitHub required status. Existing bounded
+contracts' native qualification requirements use this gate. #566, strict global
+idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
+
 ## Runtime and audio
 
 - Runtime playback uses the CoreAudio DefaultOutput Audio Unit host and the C
@@ -242,10 +252,9 @@ host.
   source/cursor identity continue without reset or re-key. The accepted bounded
   pure-release contract is CLOSED. Ordinary note97 without EDx now publishes its
   accepted final scalar to the retained sounding event through the existing
-  writer/output path. Its bounded publication contract is CLOSED after local
-  qualification; submitted-head CI, physical native qualification and Gregory's
-  listening/merge remain required. The precedence parent stays PARTIAL; decorated
-  ED policy and K20 held zero remain OPEN, owned by Codex's separate contracts and
+  writer/output path. Its bounded publication contract is CLOSED. The precedence
+  parent stays PARTIAL; decorated ED policy and K20 held zero remain OPEN,
+  owned by Codex's separate contracts and
   Gregory's policy disposition.
 - Ordinary volume-column `6x/7x` slides update base/output on nonzero ticks of
   the effective Fxx row speed, including silent channel state. Speed 1 has no

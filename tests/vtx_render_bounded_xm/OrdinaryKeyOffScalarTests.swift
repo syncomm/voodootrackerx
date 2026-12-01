@@ -225,10 +225,10 @@ final class OrdinaryKeyOffScalarTests: XCTestCase {
         for linear in [true,false] { for rate in rates {
             for delay: UInt8 in [0,1,6] {
                 let p = plan(try song(linear,c(97,2,0x30,14,0xD0 | delay),cycles: 2),rate)
-                let write = try XCTUnwrap(p.diagnostics.voiceStateUpdates.first { $0.syntheticRow == 2 && $0.rawVolumeColumn == 0x30 })
-                XCTAssertFalse(write.activeVoiceUpdated)
-                XCTAssertNil(write.activeEventIndex)
-                XCTAssertEqual(try target(p,12*Int(rate/50)).amplitude,amplitude(48))
+                let writes = p.diagnostics.voiceStateUpdates.filter { $0.syntheticRow == 2 && $0.rawVolumeColumn == 0x30 }
+                XCTAssertEqual(writes.map(\.syntheticTick),delay < 6 ? [Int(delay),6+Int(delay),12+Int(delay)] : [])
+                XCTAssertTrue(writes.allSatisfy { $0.activeVoiceUpdated && $0.activeEventIndex == 0 })
+                XCTAssertEqual(try target(p,12*Int(rate/50)).amplitude,delay == 0 ? amplitude(32) : 0.5625)
             }
             let k20 = plan(try song(linear,c(0,2,0,20,0x20),cycles: 2),rate)
             XCTAssertTrue(k20.diagnostics.keyOffEvents.filter { $0.source.rowIndex == 2 }.allSatisfy { !$0.applied })

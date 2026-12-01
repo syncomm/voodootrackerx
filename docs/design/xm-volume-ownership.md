@@ -271,8 +271,8 @@ publication grant. [OrdinaryKeyOffScalarTests](../../tests/vtx_render_bounded_xm
 pins independent targets/PCM, conflicts, both modes/rates and bounded continuation.
 This bounded publication contract is CLOSED after local qualification;
 submitted-head CI, physical native qualification and Gregory's listening/merge
-remain acceptance gates. Decorated ED scalar admission/timing and K20 held zero
-remain OPEN for Codex's separate contracts and Gregory's policy disposition.
+remain acceptance gates. Decorated ED follows the bounded composition below;
+K20 held zero remains OPEN for Codex's separate contract and Gregory's decision.
 
 ### Pure delayed key-off
 
@@ -281,8 +281,50 @@ volume bytes admit release at each eligible local tick, including held ED0 zero
 phases. It uses the existing causal release decision, preserves the first release
 origin, and never resets or creates a source. Out-of-speed requests do nothing;
 ordinary note97 stays immediate. The accepted bounded pure-release contract is
-CLOSED. Decorated ED cells and K20 held-zero dispatch remain separate residual
-contracts; ordinary scalar publication has its own bounded closure above.
+CLOSED. Decorated ED composes this release authority with the writers below;
+K20 held-zero dispatch remains a separate residual contract.
+
+### Decorated delayed key-off
+
+Note97+ED0...EDF with an instrument and/or volume column retains the exact
+sounding source and cache. A valid instrument selects carried ownership at fresh
+entry; it neither selects a sounding sample nor resets any instrument state.
+Eligible local ED phases release, restore the sounding cached volume/pan when a
+valid explicit instrument is present, then apply authored set-volume/set-pan.
+ED0 includes fresh and held zero; requests at or above effective nonzero Fxx speed
+never dispatch, including EEx holds. Last-channel EEx owns the actual tick count.
+No dispatch means no dispatch-owned default or setter, and no pending operation
+escapes to a later source. Repeated dispatch preserves the first release origin,
+Q8 segments, key state, fadeout decrement, generation, pitch and advancing cursor.
+
+No-envelope release zeros output before admitted restoration/setters. G24's
+existing suppression of an overwritten transient zero preserves cache-only ramp
+intent; restored nonzero volume grants no reset or fadeout replenishment.
+The existing final-output fold composes scalar/global/Q8/fadeout/pan once.
+Retained writers, including delayed pan, reuse source-lifetime admission before
+both generic gain and final-output construction. Source-less channel state may
+persist; completed/retiring generations receive no new publication grant.
+
+| Volume-column class | Decorated ED admission |
+| --- | --- |
+| 00, unsupported 01...0F/51...5F | Existing no-op/deferred behavior |
+| 10...50, Cx | Set volume/pan only at eligible dispatch, after defaults |
+| 8x/9x | Fine volume skipped, including ED0 |
+| 6x/7x, Dx/Ex | Existing actual positive-tick slides, including held local zero, before dispatch; D0/E0 remain distinct |
+| Ax, Bx, Fx | Existing note97 eligibility: fresh Ax memory, nonzero Bx continuation, no Fx tone invocation or speed admission |
+
+Thus I02/61/ED1 with sounding cached48 slides to47 on tick1 before release and
+restoration to48; tick2 reaches47. At speed6/EE2, held zero tick6 reaches43,
+and tick7 slides to42 before restoration to48. Selected I02 never supplies its
+own defaults. The pinned modern clone's release/reset/re-key is intentionally
+not adopted; this is a musical policy, not a DOS FT2 parity claim.
+
+[DecoratedDelayedKeyOffTests](../../tests/vtx_render_bounded_xm/DecoratedDelayedKeyOffTests.swift)
+pins independent targets/PCM, effective clocks, pan, memory and native continuation
+at both rates/modes. The bounded contract is CLOSED after local qualification;
+ordinary submitted-head CI, exact-source physical native qualification and
+Gregory's listening/merge remain acceptance gates. The precedence parent stays
+PARTIAL with K20 owned separately, followed by F00.
 
 ### Delayed instrument-only ED1...EDF (G23)
 

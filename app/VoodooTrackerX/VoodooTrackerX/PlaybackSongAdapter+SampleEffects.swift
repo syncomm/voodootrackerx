@@ -10,10 +10,20 @@ extension PlaybackSongSyntheticAdapter {
 
     static let rxyVolumeChangePolicy = "ft2_exact_integer_multi_retrigger_volume"
 
-    /// The approved release-only ED contract excludes instrument and column writers.
-    static func isPureDelayedKeyOff(_ cell: PlaybackCell) -> Bool {
-        cell.note == 97 && cell.instrument == 0 && cell.volumeColumn == 0 &&
+    /// ED delays release on the retained source, independently of carried selection and writers.
+    static func isDelayedKeyOff(_ cell: PlaybackCell) -> Bool {
+        cell.note == 97 &&
             cell.effectType == 0x0E && cell.effectParam >> 4 == 0x0D
+    }
+
+    /// Fine volume is skipped even for ED0; authored setters belong to dispatch.
+    static func skipsDelayedKeyOffEntryColumn(_ cell: PlaybackCell) -> Bool {
+        guard isDelayedKeyOff(cell) else { return false }
+        switch PlaybackSongVolumeColumnDecoder.decode(cell.volumeColumn).command {
+        case .fineVolumeSlideDown, .fineVolumeSlideUp: return true
+        case .setVolume, .setPanning: return cell.effectParam != 0xD0
+        default: return false
+        }
     }
 
     /// One bounded, immutable decision at the release frame; no earlier objects are mutated here.
@@ -77,7 +87,8 @@ extension PlaybackSongSyntheticAdapter {
             after.baseChannelVolume = 0
             volumeUpdate = voiceStateUpdateDiagnostic(source: source, channelIndex: channelIndex,
                 syntheticRow: syntheticRow, syntheticTick: syntheticTick, scheduledFrame: scheduledFrame, cell: cell,
-                commandSource: .effectColumn, command: .keyOffWithoutEnvelope, rawVolumeColumn: nil,
+                commandSource: .effectColumn, command: .keyOffWithoutEnvelope,
+                rawVolumeColumn: isDelayedKeyOff(cell) && (cell.instrument > 0 || cell.volumeColumn > 0) ? cell.volumeColumn : nil,
                 effectType: effectType, effectParam: effectParam, status: .applied, behavior: nil,
                 channelStateBefore: channelState, channelStateAfter: after,
                 globalVolumeBefore: globalVolume, globalVolumeAfter: globalVolume,

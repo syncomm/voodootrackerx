@@ -1150,9 +1150,7 @@ enum PlaybackSongSyntheticAdapter {
         profileSession: AdapterPlanProfileSession?, oracle: ((Int, Int, PlaybackSongSyntheticPlan) -> Bool)?,
         continuationSeed: [Int: PlaybackSongOfflineRenderer.PitchSourceHistory.Checkpoint] = [:]) -> Bool {
         let start = profileSession?.beginPhase(), buildStart = profileSession?.beginPhase()
-        let hasScalarQueries = plan.diagnostics.voiceStateUpdates.contains {
-            $0.cellNote == 97 && $0.activeVoiceUpdated && isOrdinaryKeyOffScalarCommand($0.command)
-        }
+        let hasScalarQueries = plan.diagnostics.voiceStateUpdates.contains(where: needsRetainedKeyOffAdmission)
         let hasQueries = plan.diagnostics.finePortamentoUpEffects.contains { $0.applied && !$0.appliedToInitialPlaybackStep && $0.activeEventIndex != nil } ||
             plan.diagnostics.finePortamentoDownEffects.contains { $0.applied && !$0.appliedToInitialPlaybackStep && $0.activeEventIndex != nil } ||
             plan.diagnostics.extraFinePortamentoEffects.contains { $0.applied && !$0.appliedToInitialPlaybackStep && $0.activeEventIndex != nil } ||
@@ -1180,8 +1178,7 @@ enum PlaybackSongSyntheticAdapter {
         if hasScalarQueries {
             for index in plan.diagnostics.voiceStateUpdates.indices {
                 let update = plan.diagnostics.voiceStateUpdates[index]
-                guard update.cellNote == 97, update.activeVoiceUpdated,
-                      isOrdinaryKeyOffScalarCommand(update.command), let event = update.activeEventIndex,
+                guard needsRetainedKeyOffAdmission(update), let event = update.activeEventIndex,
                       !eligibleSource(event, update.scheduledFrame, plan) else { continue }
                 // Keep channel state and historical identity, but publish neither a
                 // generic gain command nor an audible target to an expired generation.
@@ -1508,7 +1505,7 @@ enum PlaybackSongSyntheticAdapter {
             let extendedSubcommand = cell.effectType == 0x0E ? ((cell.effectParam >> 4) & 0x0F) : nil
             let hasNoteCutEffect = extendedSubcommand == 0x0C
             let hasNoteDelayEffect = extendedSubcommand == 0x0D && refusedSelection == nil
-            let pureDelayedKeyOff = isPureDelayedKeyOff(cell)
+            let delayedKeyOff = isDelayedKeyOff(cell)
             if extendedSubcommand == 0x0D, refusedSelection != nil {
                 context.noteDelayEffects.append(.init(source: source, channelIndex: channelIndex,
                     syntheticRow: syntheticRow, syntheticTick: 0, effectType: cell.effectType,
@@ -1643,7 +1640,7 @@ enum PlaybackSongSyntheticAdapter {
                 song.instrumentsByIndex[Int(cell.instrument)] != nil &&
                 !(hasNoteDelayEffect && cell.effectParam & 15 != 0)
             // Release before cached defaults and writers; raw K00 owns a simultaneous note97.
-            let releasesAtRowEntry = (cell.note == 97 && (!pureDelayedKeyOff || cell.effectParam == 0xD0)) || rawK00
+            let releasesAtRowEntry = (cell.note == 97 && (!delayedKeyOff || cell.effectParam == 0xD0)) || rawK00
             if releasesAtRowEntry {
                 handleKeyOff(source: source, channelIndex: channelIndex, syntheticRow: syntheticRow,
                     syntheticTick: 0, scheduledFrame: scheduledStartFrame, rowSpeed: timingConfig.speed,
@@ -1652,8 +1649,8 @@ enum PlaybackSongSyntheticAdapter {
                     voiceStateUpdates: &context.voiceStateUpdates, globalVolume: context.globalVolumeState.volumeValue,
                     eventMappings: &context.eventMappings, ignoredCells: &context.ignoredCells,
                     deferredCellFields: &context.deferredCellFields, eventCoverage: &context.eventCoverage,
-                    effectType: rawK00 || pureDelayedKeyOff ? cell.effectType : nil,
-                    effectParam: rawK00 || pureDelayedKeyOff ? cell.effectParam : nil,
+                    effectType: rawK00 || delayedKeyOff ? cell.effectType : nil,
+                    effectParam: rawK00 || delayedKeyOff ? cell.effectParam : nil,
                     instrumentOnlyVolumeRestored: restoresInstrumentOnlyDefaults)
             }
             if restoresInstrumentOnlyDefaults {
@@ -1697,13 +1694,14 @@ enum PlaybackSongSyntheticAdapter {
                 }
             }
             let delaysInstrumentVolumeState = hasValidImmediateNoteInstrument && handlesTonePortamento && !toneInstrumentResetApplied
+            let skipsEntryColumn = skipsDelayedKeyOffEntryColumn(cell)
             let channelStateBeforeVolumeColumn = channelState
-            if !delaysInstrumentVolumeState && !defersOrdinaryTriggerState {
+            if !delaysInstrumentVolumeState && !defersOrdinaryTriggerState && !skipsEntryColumn {
                 volumeColumn = applyVolumeColumn(volumeColumn, to: &channelState,
                     memorySource: effectMemorySource(source: source, channelIndex: channelIndex, cell: cell))
             }
             let hasDeferredEffectCell = hasDeferredEffect(cell, channelState: channelState)
-            if !delaysInstrumentVolumeState && !defersOrdinaryTriggerState, let update = voiceStateUpdate(
+            if !delaysInstrumentVolumeState && !defersOrdinaryTriggerState && !skipsEntryColumn, let update = voiceStateUpdate(
                 source: source,
                 channelIndex: channelIndex,
                 syntheticRow: syntheticRow,
@@ -1764,7 +1762,7 @@ enum PlaybackSongSyntheticAdapter {
                     globalVolumeState: &context.globalVolumeState
                 ))
             }
-            if !delaysInstrumentVolumeState && !defersOrdinaryTriggerState, cell.volumeColumn != 0 {
+            if !delaysInstrumentVolumeState && !defersOrdinaryTriggerState && !skipsEntryColumn, cell.volumeColumn != 0 {
                 context.volumeColumnMappings.append(PlaybackSongSyntheticVolumeColumnMapping(
                     source: source,
                     channelIndex: channelIndex,
@@ -1972,7 +1970,7 @@ enum PlaybackSongSyntheticAdapter {
                         eventCoverage: &context.eventCoverage
                     )
                 }
-                if let noteDelay, !pureDelayedKeyOff {
+                if let noteDelay, !delayedKeyOff {
                     context.noteDelayEffects.append(noteDelay)
                 }
                 if hasNoteCutEffect {
@@ -3094,21 +3092,54 @@ enum PlaybackSongSyntheticAdapter {
         // A later channel's Gxx must not see a future slide or tremolo value.
         for channelIndex in row.cells.indices {
             let cell = row.cells[channelIndex]
-            if isPureDelayedKeyOff(cell) {
+            if isDelayedKeyOff(cell) {
                 var state = context.channelStates[channelIndex]
+                let column = PlaybackSongVolumeColumnDecoder.decode(cell.volumeColumn)
+                let slide = isOrdinaryVolumeColumnSlide(cell.volumeColumn) ? column : nil
+                let restoresDefaults = cell.instrument > 0 && song.instrumentsByIndex[Int(cell.instrument)] != nil
                 // Actual held ticks dispatch by local phase; row entry already owns ED0.
-                // Reuse release finalization without any delayed-note reset or source birth.
-                for tick in timingConfig.nonzeroDispatchTicks where
-                    timingConfig.localEffectPhase(for: tick) == extendedEffectTick(cell) {
+                // G23 column slides precede dispatch, including held-local-zero invocations.
+                for tick in timingConfig.nonzeroDispatchTicks {
+                    context.voiceStateUpdates.append(contentsOf: applyVolumeColumnSlideTick(slide, cell: cell,
+                        source: source, channelIndex: channelIndex, syntheticRow: syntheticRow, tick: tick,
+                        rowSpeed: timingConfig.speed, timingPlan: timingPlan, state: &state,
+                        globalVolume: context.globalVolumeState.volumeValue))
+                    guard timingConfig.localEffectPhase(for: tick) == extendedEffectTick(cell) else { continue }
+                    let frame = timingPlan.frameFor(row: syntheticRow, tick: tick)
                     handleKeyOff(source: source, channelIndex: channelIndex, syntheticRow: syntheticRow,
-                        syntheticTick: tick, scheduledFrame: timingPlan.frameFor(row: syntheticRow, tick: tick),
+                        syntheticTick: tick, scheduledFrame: frame,
                         rowSpeed: timingConfig.speed, rowBPM: timingConfig.bpm,
                         volumeColumn: context.emptyVolumeColumn, cell: cell, channelState: &state,
                         events: &context.events, keyOffEvents: &context.keyOffEvents,
                         voiceStateUpdates: &context.voiceStateUpdates, globalVolume: context.globalVolumeState.volumeValue,
                         eventMappings: &context.eventMappings, ignoredCells: &context.ignoredCells,
                         deferredCellFields: &context.deferredCellFields, eventCoverage: &context.eventCoverage,
-                        effectType: cell.effectType, effectParam: cell.effectParam)
+                        effectType: cell.effectType, effectParam: cell.effectParam,
+                        instrumentOnlyVolumeRestored: restoresDefaults)
+                    if restoresDefaults {
+                        // note97's existing restore authority never resets key, envelopes or fadeout.
+                        _ = restoreInstrumentOnlyDefaults(cell: cell, source: source, channelIndex: channelIndex,
+                            syntheticRow: syntheticRow, syntheticTick: tick, scheduledFrame: frame,
+                            globalVolume: context.globalVolumeState.volumeValue, channelState: &state,
+                            updates: &context.voiceStateUpdates, resets: &context.playbackStateEvents)
+                    }
+                    switch column.command {
+                    case .setVolume, .setPanning:
+                        let before = state
+                        let applied = applyVolumeColumn(column, to: &state)
+                        context.voiceStateUpdates.append(voiceStateUpdateDiagnostic(source: source,
+                            channelIndex: channelIndex, syntheticRow: syntheticRow, syntheticTick: tick,
+                            scheduledFrame: frame, cell: cell, commandSource: .volumeColumn,
+                            command: .volumeColumn(column.command), rawVolumeColumn: cell.volumeColumn,
+                            effectType: nil, effectParam: nil, status: .applied, behavior: applied.behavior,
+                            channelStateBefore: before, channelStateAfter: state,
+                            globalVolumeBefore: context.globalVolumeState.volumeValue,
+                            globalVolumeAfter: context.globalVolumeState.volumeValue,
+                            channelPanningValueAfter: state.panningValue))
+                        context.volumeColumnMappings.append(.init(source: source, channelIndex: channelIndex,
+                            syntheticRow: syntheticRow, syntheticTick: tick, volumeColumn: applied))
+                    default: break
+                    }
                 }
                 context.channelStates[channelIndex] = state
                 continue

@@ -253,9 +253,13 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   pure-release contract is CLOSED. Ordinary note97 without EDx now publishes its
   accepted final scalar to the retained sounding event through the existing
   writer/output path. Its bounded publication contract is CLOSED. The precedence
-  parent stays PARTIAL; decorated ED policy and K20 held zero remain OPEN,
-  owned by Codex's separate contracts and
-  Gregory's policy disposition.
+  decorated ED contract also composes eligible release → sounding cached defaults
+  → authored setters, skipping fine-volume commands while preserving legal slides
+  and note97 pitch/memory eligibility. No reset/re-key occurs. Its bounded contract
+  is CLOSED after local qualification, pending ordinary CI, physical native
+  qualification and Gregory's listening/merge. The precedence parent stays
+  PARTIAL; K20 held zero remains OPEN for Codex/Gregory, followed by F00. See
+  [decorated release ownership](design/xm-volume-ownership.md#decorated-delayed-key-off).
 - Ordinary volume-column `6x/7x` slides update base/output on nonzero ticks of
   the effective Fxx row speed, including silent channel state. Speed 1 has no
   slide; zero amounts restore output without memory. Fine `8x/9x` stay at tick

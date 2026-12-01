@@ -187,13 +187,13 @@ bounded contracts; they do not establish full command or audible parity.
 
 ### Outstanding milestones
 
-- Bounded pure note97+EDx release and ordinary note97 retained scalar publication
+- Bounded pure/decorated note97+EDx release and ordinary retained scalar publication
   are CLOSED. [Manual physical native admission](native-qualification.md) is the
   primary full native PR gate, with ordinary hosted CI and the strict Markdown-only
   exception preserved; hosted native retains weekly and explicit-SHA manual runs.
   Existing submitted-head native requirements use this gate; other release gates
   remain separate.
-  Next is Wave A1C decorated ED policy, then K20 and F00; the precedence parent
+  Next is the separate K20 held-zero decision, then F00; the precedence parent
   remains PARTIAL. Codex owns focused qualification; Gregory owns policy and acceptance.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.

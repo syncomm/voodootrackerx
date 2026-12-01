@@ -221,9 +221,9 @@ final class PureDelayedKeyOffTests: XCTestCase {
 
     func testOrdinaryDecoratedK20AndDelayedTriggerNeighborsRemainSeparate() throws {
         let base = try fixture(true)
-        for target in [cell(97),cell(97,2,0,14,0xD1),cell(97,0,0x30,14,0xD1)] {
+        for (target,tick) in [(cell(97),0),(cell(97,2,0,14,0xD1),1),(cell(97,0,0x30,14,0xD1),1)] {
             let p = adapt(song(base,target: target),48000)
-            XCTAssertEqual(p.diagnostics.keyOffEvents.first { $0.source.rowIndex == 2 }?.syntheticTick,0)
+            XCTAssertEqual(p.diagnostics.keyOffEvents.first { $0.source.rowIndex == 2 }?.syntheticTick,tick)
         }
         let masked = adapt(song(base,target: cell(0,2,0,20,0x20)),48000)
         XCTAssertTrue(ticks(masked).allSatisfy { $0.state.keyOn })

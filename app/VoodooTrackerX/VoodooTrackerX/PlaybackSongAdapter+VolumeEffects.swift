@@ -29,7 +29,7 @@ extension PlaybackSongSyntheticAdapter {
 
     static func restoreInstrumentOnlyDefaults(
         cell: PlaybackCell, source: PlaybackPosition, channelIndex: Int,
-        syntheticRow: Int, scheduledFrame: Int, globalVolume: Int,
+        syntheticRow: Int, syntheticTick: Int = 0, scheduledFrame: Int, globalVolume: Int,
         channelState: inout ChannelState,
         updates: inout [PlaybackSongSyntheticVoiceStateUpdateDiagnostic],
         resets: inout [PlaybackVoiceStateEvent],
@@ -40,12 +40,13 @@ extension PlaybackSongSyntheticAdapter {
         if restoresDefaults {
             restoreCachedInstrumentDefaults(state: &channelState)
             updates.append(voiceStateUpdateDiagnostic(
-            source: source, channelIndex: channelIndex, syntheticRow: syntheticRow,
+            source: source, channelIndex: channelIndex, syntheticRow: syntheticRow, syntheticTick: syntheticTick,
             scheduledFrame: scheduledFrame, cell: cell, commandSource: .instrumentState,
             command: .instrumentDefaultVolume(value: channelState.baseChannelVolume), rawVolumeColumn: nil,
             effectType: cell.effectType, effectParam: cell.effectParam, status: .applied,
             behavior: nil, channelStateBefore: before, channelStateAfter: channelState,
-            globalVolumeBefore: globalVolume, globalVolumeAfter: globalVolume
+            globalVolumeBefore: globalVolume, globalVolumeAfter: globalVolume,
+            channelPanningValueAfter: syntheticTick == 0 ? nil : channelState.panningValue
             ))
         }
         // K00 releases without restarting envelopes. Volume-column portamento
@@ -1371,13 +1372,22 @@ extension PlaybackSongSyntheticAdapter {
         }
     }
 
-    /// Ordinary release admits these scalar writers; later tick writers retain their existing eligibility.
-    static func isOrdinaryKeyOffScalarCommand(_ command: PlaybackSongSyntheticVoiceStateUpdateCommand) -> Bool {
+    /// Decorated no-envelope zero retains column context for the existing lifetime gate.
+    static func needsRetainedKeyOffAdmission(_ update: PlaybackSongSyntheticVoiceStateUpdateDiagnostic) -> Bool {
+        update.cellNote == 97 && update.activeVoiceUpdated &&
+            (isRetainedKeyOffPublicationCommand(update.command, includesPanning: true) ||
+                (update.command == .keyOffWithoutEnvelope && update.rawVolumeColumn != nil))
+    }
+
+    /// Release writers share lifetime admission; delayed pan also needs retained-source publication.
+    static func isRetainedKeyOffPublicationCommand(_ command: PlaybackSongSyntheticVoiceStateUpdateCommand,
+        includesPanning: Bool) -> Bool {
         switch command {
         case .instrumentDefaultVolume, .cxxSetVolume, .eaxFineVolumeSlideUp, .ebxFineVolumeSlideDown:
             return true
         case .volumeColumn(.setVolume), .volumeColumn(.fineVolumeSlideDown), .volumeColumn(.fineVolumeSlideUp):
             return true
+        case .volumeColumn(.setPanning): return includesPanning
         default: return false
         }
     }
@@ -1545,12 +1555,10 @@ extension PlaybackSongSyntheticAdapter {
             (1...96).contains(cell.note) &&
             isTonePortamentoEffect(cell) &&
             channelStateBefore.activeEventIndex != nil
-        // Ordinary release retains the sounding source. Its accepted scalar writers
+        // Release retains the sounding source. Its admitted scalar writers
         // publish after release/default restoration through the same gain owner.
-        // Decorated ED timing/default policy remains outside this admission.
         let ordinaryKeyOffScalarWriter = cell.note == 97 &&
-            !(cell.effectType == 14 && cell.effectParam >> 4 == 0x0D) &&
-            isOrdinaryKeyOffScalarCommand(command)
+            isRetainedKeyOffPublicationCommand(command, includesPanning: isDelayedKeyOff(cell))
         let canUpdateActiveVoice = activeVoiceUpdatedOverride ?? (
             status == .applied &&
                 (cell.note == 0 || sameCellTonePortamentoNoRetrigger || ordinaryKeyOffScalarWriter) &&

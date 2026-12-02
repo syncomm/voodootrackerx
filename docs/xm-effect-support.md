@@ -1074,8 +1074,13 @@ support alone does not close these domains:
   publishes its accepted G24 scalar on the retained sounding event; the
   [bounded publication contract](design/xm-volume-ownership.md#ordinary-key-off-retained-scalar-publication)
   is CLOSED after local qualification, pending submitted-head CI, physical native
-  qualification and Gregory's listening/merge. Decorated ED and K20 held-zero
-  policy remain OPEN under separate Codex/Gregory contracts; the parent stays
+  qualification and Gregory's listening/merge. The bounded
+  [decorated ED composition](design/xm-volume-ownership.md#decorated-delayed-key-off)
+  is also CLOSED after local qualification: release, sounding cached defaults,
+  dispatch-owned setters; fine volume is skipped and legal slides/memory retain
+  their eligibility. No reset/re-key occurs. Ordinary CI, physical native
+  qualification and Gregory's listening/merge remain required. K20 held-zero
+  policy remains OPEN under its separate Codex/Gregory contract; the parent stays
   PARTIAL and G23/G24/G35/G38 retain their bounded authorities.
 
 See [volume ownership](design/xm-volume-ownership.md) and

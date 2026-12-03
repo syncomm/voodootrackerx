@@ -16,6 +16,23 @@ python3 -B tests/reference-xm/source/pure-delayed-keyoff-v1.py \
   --output-dir /private/tmp/vtx-pure-delayed-keyoff-v1
 ```
 
+Masked-zero Kxx recipe version 1 is `source/masked-zero-kxx-v1.manifest.json`.
+Its single 1,202-byte `generated/masked-zero-kxx-v1.xm` has SHA-256
+`b364d25dc7af7a77b84556692af526a2cb309dfe7334b81b0b85edd3b7754346`.
+The original triangle PCM and packed minimal K20/EE2 scenario are a compact public
+derivation, not byte-identical exploratory inputs. Aliases, Amiga mode, writers
+and unavailable routes are parameterized in memory by `MaskedZeroKxxPolicyTests`.
+No external module or reference implementation source is required. Regenerate
+and verify with the existing generator:
+
+```sh
+python3 -B scripts/generate-synthetic-xm-fixtures.py \
+  --manifest tests/reference-xm/source/masked-zero-kxx-v1.manifest.json \
+  --output-dir /private/tmp/vtx-masked-zero-v1 --write-xm --verify
+python3 -B scripts/generate-synthetic-xm-fixtures.py \
+  --manifest tests/reference-xm/source/masked-zero-kxx-v1.manifest.json --verify
+```
+
 ## Purpose
 
 Public pan-Q8 recipe version 1 is `source/pan-envelope-q8-v1.py`. Its 30 inputs

@@ -240,7 +240,8 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   ordinary starts and skips instrument reset; note97+K00 is one release.
   Source/cache/envelope ownership and cursor stay unchanged. Nonzero Kxx uses
   the low five bits after that tick's column writer: K21 releases at tick 1,
-  K20 has no nonzero invocation, and out-of-row releases are omitted while
+  all seven nonliteral masked-zero aliases stay inert at fresh and held phases,
+  and out-of-row releases are omitted while
   ordinary row-entry resets remain. Cold releases carry key/fadeout into later
   note-only consumers without a source; channel finalization runs once per tick.
   The bounded G24 contract, both-rate canonical-host delivery and startup
@@ -258,7 +259,12 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   and note97 pitch/memory eligibility. No reset/re-key occurs. Its bounded contract
   is CLOSED after local qualification, pending ordinary CI, physical native
   qualification and Gregory's listening/merge. The precedence parent stays
-  PARTIAL; K20 held zero remains OPEN for Codex/Gregory, followed by F00. See
+  PARTIAL with F00 separately owned by Codex/Gregory. Masked-zero Kxx Policy A
+  codification is CLOSED on this branch after focused local qualification;
+  submitted-source ordinary CI, full physical admission and Gregory's review/merge
+  remain required. Admitted raw K00 releases once at entry without held repetition; later
+  no-envelope slides can recover volume. See
+  [the intentional masked-zero policy](design/xm-volume-ownership.md#intentional-masked-zero-kxx-and-raw-k00-held-policy) and
   [decorated release ownership](design/xm-volume-ownership.md#decorated-delayed-key-off).
 - Ordinary volume-column `6x/7x` slides update base/output on nonzero ticks of
   the effective Fxx row speed, including silent channel state. Speed 1 has no

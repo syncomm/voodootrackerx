@@ -1,0 +1,81 @@
+{
+  "schema_version": 2,
+  "source_manifest": "source/masked-zero-kxx-v1.manifest.json",
+  "generator": "scripts/generate-synthetic-xm-fixtures.py",
+  "fixture_version": 1,
+  "fixtures": [
+    {
+      "id": "masked-zero-kxx-v1",
+      "name": "masked-zero-kxx-v1.xm",
+      "purpose": "Original minimal Policy A witness; K20 remains inert through EE2. A versioned compact derivation, not byte-identical to exploratory inputs.",
+      "source_manifest": "source/masked-zero-kxx-v1.manifest.json",
+      "xm_output": "generated/masked-zero-kxx-v1.xm",
+      "xm_sha256": "b364d25dc7af7a77b84556692af526a2cb309dfe7334b81b0b85edd3b7754346",
+      "xm_size_bytes": 1202,
+      "significant_rows": ["0: note49/I01; 1: volume32; 2: pan48; 4: K20 ch0 and EE2 ch3; 6: genuine note53/I01."],
+      "intended_tests": ["MaskedZeroKxxPolicyTests; aliases, writers and unavailable routes are parameterized in memory."],
+      "unsupported_semantics": ["No DOS FT2, physical-host, fractional BPM or F00 qualification."],
+      "module": {
+        "title": "VTX MASKED ZERO V1",
+        "tracker_name": "VTX PUBLIC RECIPE V1",
+        "channels": 4,
+        "orders": [0],
+        "patterns": [
+          {
+            "rows": 8,
+            "events": [
+              {"row": 0, "channel": 0, "note": 49, "instrument": 1},
+              {"row": 1, "channel": 0, "note": 0, "volume_column": 48},
+              {"row": 2, "channel": 0, "note": 0, "volume_column": 195},
+              {"row": 4, "channel": 0, "note": 0, "effect_type": 20, "effect_parameter": 32},
+              {"row": 4, "channel": 3, "note": 0, "effect_type": 14, "effect_parameter": 226},
+              {"row": 6, "channel": 0, "note": 53, "instrument": 1}
+            ]
+          }
+        ],
+        "instruments": [
+          {
+            "name": "PUBLIC I01",
+            "samples": [
+              {
+                "encoding": "signed_16_bit_delta_pcm",
+                "finetune": 0,
+                "loop": {"mode": "forward", "start_frame": 0, "length_frames": 256},
+                "name": "ORIGINAL TRIANGLE",
+                "panning": 192,
+                "pcm_recipe": {"amplitude": 12288, "frame_count": 256, "period_frames": 16, "waveform": "triangle"},
+                "pcm_sha256": "c3c167e7b7eae4fcc48f7c375cc7581a7a90f3150441a6394ed1e80810cbb992",
+                "relative_note": 0,
+                "slot": 0,
+                "volume": 48
+              }
+            ],
+            "volume_envelope": {
+              "enabled": true,
+              "points": [
+                [0, 64],
+                [4, 48],
+                [8, 16],
+                [16, 0]
+              ],
+              "type_flags": 3,
+              "sustain_point": 1,
+              "loop_start_point": null,
+              "loop_end_point": null
+            },
+            "panning_envelope": {"enabled": false, "points": [], "type_flags": 0},
+            "note_sample_map": [
+              {"start_note": 1, "end_note": 96, "sample": 0}
+            ],
+            "fadeout": 256,
+            "autovibrato": {"type": 0, "sweep": 0, "depth": 0, "rate": 0}
+          }
+        ],
+        "restart_position": 0,
+        "speed": 6,
+        "bpm": 125,
+        "flags": 1
+      }
+    }
+  ]
+}

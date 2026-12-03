@@ -48,6 +48,7 @@ class ScanTrackedPrivateLeaksTests(unittest.TestCase):
                 "tests/reference-xm/generated/rxy-counter-timing-carry.xm",
                 "tests/reference-xm/generated/delayed-instrument-only-edx.xm",
                 "tests/reference-xm/generated/noteoff-kxx-precedence.xm",
+                "tests/reference-xm/generated/masked-zero-kxx-v1.xm",
                 "tests/reference-xm/generated/pure-delayed-keyoff-v1-minimal-linear.xm",
                 "tests/reference-xm/generated/pure-delayed-keyoff-v1-minimal-amiga.xm",
                 "tests/reference-xm/generated/pure-delayed-keyoff-v1-held-linear.xm",
@@ -86,12 +87,14 @@ class ScanTrackedPrivateLeaksTests(unittest.TestCase):
     def test_rejects_unapproved_tracked_tracker_modules(self):
         with self.make_repo() as repo:
             self.write_file(repo, "tests/private-module.xm", b"synthetic")
+            self.write_file(repo, "tests/reference-xm/generated/masked-zero-kxx-v2.xm", b"synthetic")
             self.git_add(repo)
 
             result = self.run_scan(repo)
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("tests/private-module.xm", result.stderr)
+            self.assertIn("masked-zero-kxx-v2.xm", result.stderr)
             self.assertIn("allowlist", result.stderr)
 
     def test_rejects_tracked_private_marker_content(self):

@@ -554,15 +554,18 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   remain pending. Ordinary Xcode Release tests need a future independent
   optimized-test-instrumentation policy; the supported fault-injection suite
   runs in Debug, without exposing those hooks in the Release product.
-- G41B offset admission, memory and refused-source retirement are CLOSED through
-  merged [PR #534](https://github.com/syncomm/voodootrackerx/pull/534). G41C's bounded
-  shared C cursor/Swift continuation contract is CLOSED:
-  period `2L`, upper turning coordinate `loopEnd`, reads capped at `loopEnd-1`,
-  valid one-frame loops and exact-turn restores. New offsets at the loop end
-  remain refused. The [bounded evidence](ft2-xm-closure-matrix.md#g41-bounded-offset-admission-and-shared-ping-pong-geometry)
-  records original performance gates, their thin margin and 56 historical-only
-  controls. Acceptance requires Gregory's merge and native arm64 CI;
-  broader G41/backend integration stays PARTIAL.
+- G41's bounded integrated in-song sample lifecycle is CLOSED without a
+  production change. Offset admission/memory/refused retirement (G41B) and shared
+  C cursor/Swift continuation (G41C) compose with natural completion, E90/E9/Rxy,
+  delayed/held births, exact routing and selected/sounding ownership. Period `2L`,
+  upper turn `loopEnd`, reads capped at `loopEnd-1`, valid one-frame loops and
+  exclusive new-offset admission remain unchanged. The
+  [integrated evidence and limits](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
+  distinguish fresh conformance probes from 56 historical-only controls and
+  historical performance/host evidence. Ordinary submitted-head CI and Gregory's
+  review/merge remain acceptance gates under the existing native workload policy.
+  Post-song tails, broader runtime/offline parity and final backend/release
+  qualification remain OPEN.
 - Editor audition uses the existing persistent preview stream, isolated from
   song transport and normal runtime playback.
 

@@ -129,8 +129,9 @@ Each row closes only its stated scope. Detailed numerical/source proof remains l
 | Cold volume before a nonzero first point | Closed | A fresh enabled volume envelope stays silent until its first point; source birth and cursor advance remain independent. Warm reset and explicit before-first Lxx have separate intentional policies. | [PR #539](https://github.com/syncomm/voodootrackerx/pull/539); [XMCold Volume Envelope tests](../tests/vtx_render_bounded_xm/XMColdVolumeEnvelopeTests.swift); [Detailed cold volume before a nonzero first point verification](#proof-cold-volume-before-a-nonzero-first-point) |
 | Warm enabled-volume reset | Closed | Explicit warm resets adopt the first represented value, clearing stale slope. Cold-zero and note-only carry stay distinct; accepted through merged #564. | [Warm policy and bounded evidence](design/xm-reset-output-ramp.md#intentional-warm-volume-reset); [Warm volume tests](../tests/vtx_render_bounded_xm/XMWarmVolumeEnvelopeTests.swift) |
 | Before-first volume Lxx | Closed | Accepted first-value hold reaches the authored first point and subsequent slope. Bounded codification is CLOSED on this PR branch; submitted-head normal/native CI and Gregory's review/merge remain required. | [Independent B policy and witnesses](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx); [Synthetic cold/warm seek regression](../tests/vtx_render_bounded_xm/XMColdVolumeEnvelopeTests.swift) |
-| G41B sample-offset admission, memory and retirement | Closed | Offset admission, remembered offsets and refused-source retirement are verified; the broader G41 integration remains Partial. | [PR #534](https://github.com/syncomm/voodootrackerx/pull/534); [Offset admission/memory tests](../tests/vtx_render_bounded_xm/SampleOffsetAdmissionTests.swift) |
+| G41B sample-offset admission, memory and retirement | Closed | Offset admission, remembered offsets and refused-source retirement retain their accepted laws within bounded G41 integration. | [PR #534](https://github.com/syncomm/voodootrackerx/pull/534); [Offset admission/memory tests](../tests/vtx_render_bounded_xm/SampleOffsetAdmissionTests.swift) |
 | G41C ping-pong traversal and continuation | Closed | Shared loop-end geometry and window continuation are verified, including one-frame loops; unavailable historical inputs remain unqualified. | [PR #535](https://github.com/syncomm/voodootrackerx/pull/535); [Ping-pong endpoint/continuation tests](../tests/vtx_render_bounded_xm/PingPongEndpointTests.swift) |
+| G41 integrated sample lifecycle | Closed | Bounded in-song offset, loop/end, natural completion and retrigger composition conform without a production change. Post-song tails and final cross-family release qualification remain separate. | [Integrated contract and evidence limits](#g41-integrated-sample-lifecycle) |
 | E0x/E8x/EFx inert FT2 XM dispatch | Closed | These FT2 XM commands intentionally do nothing; audible filter/pan/funk extensions are outside this target. | [FT2-inert dispatch rationale](#technical-inventory-evidence) |
 
 ## Open and retained-difference inventory
@@ -145,7 +146,6 @@ Only outstanding or retained contracts belong here. Intentional artifacts are vi
 | G32 accepted autovibrato differences | Known difference | Known difference — intentionally not emulated: reference rounding bias, sweep overshoot, release-amplitude collapse and rate-zero-square detuning. The accepted VTX policy is a Closed bounded contract. | [Approved policy](design/xm-final-pitch-publication.md#compatibility-disposition-separate-from-architecture-approval); [merged PR #507](https://github.com/syncomm/voodootrackerx/pull/507) |
 | Public Linear musical study, 48 kHz VTX runtime/offline sum | Known difference | Known difference — intentionally retained under one narrow policy: at most one PCM16 LSB in this exact study; broader runtime/output qualification remains open. | [Numerical policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference) |
 | G37 cold live entry and explicit user Loop | Closed | Bounded PR contract CLOSED and local qualification complete; acceptance requires green final submitted-head native arm64 CI (Codex) and Gregory's Loop-on review/merge. | [Bounded #516 contract](design/user-pattern-loop-continuation.md); [traversal policy](xm-effect-support.md#bounded-g38b-pattern-local-loop-and-traversal-policy) |
-| G41 9xx/900 and sample loop/end boundaries | Partial | G41B/G41C are Closed slices; broader loop/end integration, discovery and unavailable historical inputs still need qualification. | [Offset/loop qualification and remaining limits](#g41-bounded-offset-admission-and-shared-ping-pong-geometry) |
 | F00 zero speed | Known difference | Intentionally retained safe timing no-op; bounded policy CLOSED. The modern clone writes zero and remains on its row within a capped tick-dispatch observation; no exact Stop/hang or DOS-original claim. | [Accepted F00 policy and evidence limits](xm-effect-support.md#intentional-f00-safe-zero-speed-policy) |
 | Pan-envelope extreme final-pan byte wrap | Known difference | Intentionally retained: G06 stays bounded in both profiles beyond its nominal 0...63 domain. The carried-slope witness emits reference byte 0 versus VTX 252; this does not close the extreme-output difference. | [Exact witness and approved policy](design/xm-reset-output-ramp.md#bounded-normal-domain-pan-envelope-q8) |
 | Pan-envelope sustain/release clock | Known difference | Known difference — intentionally not emulated: VTX holds sustain once on release, then resumes the authored tail; FT2 advances its raw counter with a stale held value. Manager policy approved; codification acceptance awaits qualification, specific-pair listening and merge. | [Versioned observation and policy](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release); [regressions](../tests/vtx_render_bounded_xm/XMPanningEnvelopeTests.swift) |
@@ -248,7 +248,7 @@ The sections below retain detailed proof and historical measurement scope. Prima
 | G21 fully uninitialized Rxy volume bookkeeping | Only a channel with no selected/carried instrument or note omits the bookkeeping mutation. Its first note+instrument resets volume before audible output and matches blank-control PCM.; Explicit C classification; initialized source-less, exact empty, completed and released channels remain eligible for semantic mutation. Counter and nibble memory still execute.; Excluded artifact; meaningful G21 behavior CLOSED above |
 | Public Linear musical study, 48 kHz VTX runtime/offline sum | The original `instrument-autovibrato-musical-study-linear.xm` at stereo 48 kHz, VTX linear-pan/scale-1 profile, unity gain, no auto-headroom and tested bounds has 102 PCM16 coordinates differing by at most one LSB. Identical native voice contributions added in runtime reused-slot order versus offline source order reconstruct both Float32 outputs bit for bit at the first differing frame; all modeled-core PCM16 matches actual Release CoreAudio capture.; [Bounded policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference): at most one PCM16 LSB only for this exact comparison. No Float32, frame or source-state tolerance; no byte-reproduction claim for unavailable historical files.; Broader whole-runtime and mode/rate qualification OPEN; G21 semantic and retirement closures unchanged |
 | G37 E6x implicit initial loop start | Initial/default-origin runtime and direct cold selected-range adapter/offline behavior are qualified; live cold selected-order/row planning remains OPEN.; [ImplicitPatternLoopTests](../tests/vtx_render_bounded_xm/ImplicitPatternLoopTests.swift) and runtime controls preserve G37A chronology/source/finite guards. G38B closes pattern-local anchor/counter and natural-entry policy above. Direct cold results do not qualify the eager live plan: [#516](https://github.com/syncomm/voodootrackerx/issues/516) owns start-aware planning after G41, before release/freeze.; T |
-| G41 9xx/900 and sample loop/end boundaries | Merged G41B closes bounded admission/memory/retirement; G41C closes the shared traversal/continuation slice.; [Bounded proof and limitations](#g41-bounded-offset-admission-and-shared-ping-pong-geometry); original performance gates pass, with 56 historical-only controls.; Gregory owns residual discovery/integration/release acceptance under the [roadmap](roadmap.md); #535 has merged; broader integration and Release qualification remain open |
+| G41 9xx/900 and sample loop/end boundaries | Bounded integrated in-song lifecycle is CLOSED without a production change.; [Integrated proof and limitations](#g41-integrated-sample-lifecycle); accepted G41B/C laws and 56 historical-only controls retain their scope.; Gregory owns separate post-song tail disposition and final cross-family release acceptance under the [roadmap](roadmap.md). |
 | E0x/E8x/EFx inert FT2 XM dispatch | Tick-zero and nonzero-tick reference dispatch are dummy/no-op; E8F control agrees. VTX produces no audible effect, matching this bounded target despite legacy deferred diagnostics. Z prevalence; source confidence for E0/EF, no audible foundation gap. |
 | Adding E0 filter, E8 panning alias or EF funk/macro in XM | Audible hardware-filter/destructive MOD funk semantics and OpenMPT E8/EF behavior are outside chosen FT2 XM. Keep 8xx support and inert no-op guards. High wrong-target risk; do not import these behaviors as closure fixes. |
 | F00 zero speed | Accepted intentional safe musical difference: preserve positive speed/BPM and all nonzero writers, continue finite/bounded traversal and retain raw F00. Both-mode/rate blank controls pin exact ticks, frames, sources and shared-C output. Pinned modern tick dispatch writes zero then wraps to 65535; external caps establish bounded nonprogress, not exact Stop or indefinite hang. [Bounded policy](xm-effect-support.md#intentional-f00-safe-zero-speed-policy) CLOSED; submitted-head CI/native admission and Gregory's review/merge remain. |
@@ -286,7 +286,49 @@ One matched 40-process Release run passes the original planning/first-Play/heavy
 p50 gates at 971.1305/971.718/2146.3395 ms. The planning margin is 0.8695 ms;
 heavy median planning rises 24.555 ms (`n=4`), and retained-RSS medians rise
 4.1484/5.9922 MiB. Paired intervals span zero, establishing neither equivalence nor
-causal regression. No G41B performance exception is inherited. Merged [PR #535](https://github.com/syncomm/voodootrackerx/pull/535) closes this bounded traversal/continuation slice. Broader G41 integration, #516/full G37, warm-envelope/pan differences, post-song tails and callback RT safety remain OPEN.
+causal regression. No G41B performance exception is inherited. Merged [PR #535](https://github.com/syncomm/voodootrackerx/pull/535) closes this bounded traversal/continuation slice. The integrated lifecycle below closes G41's in-song composition; #516/full G37, separately owned envelope/pan differences, post-song tails and callback RT safety retain their boundaries.
+
+#### G41 integrated sample lifecycle
+
+**CLOSED for bounded in-song offset, loop/end, natural completion and retrigger
+composition.** Existing production behavior conforms; no parser, planner, mixer,
+host, fixture or test change is needed. Acceptance requires ordinary submitted-head
+CI including ROWSTACK1 and Gregory's review/merge; native admission follows the
+unchanged strict Markdown-only policy.
+
+Fresh execution passes 89 existing methods across
+[offset admission](../tests/vtx_render_bounded_xm/SampleOffsetAdmissionTests.swift),
+[endpoint geometry](../tests/vtx_render_bounded_xm/PingPongEndpointTests.swift),
+note-only/E90, Bx/E9, Rxy memory/arithmetic, retirement, pitch-source history,
+ECx and pattern-delay coverage. Focused local probes add 12 legal mixed-row
+witnesses, 72 natural-completion/action boundaries and two hand-authored PCM
+vectors. Both pitch modes and 44.1/48 kHz pass 1,008 exact Float32 delivery
+comparisons across full, split, indexed/scan windows, streams and shared-C finite
+continuation with row caps 1/3 and irregular partitions. Existing signed 8/16-bit
+input controls execute; the additional probes use in-memory public values.
+
+The contract preserves whole-byte per-channel 9xx memory in 256 decoded-frame
+units, exclusive physical/loop admission ends and exact routed identity.
+Canonical-empty admission, unavailable routes, represented zero-volume PCM and
+refused replacement remain distinct. Tone targets retain sounding ownership.
+E90, Rxy and delayed births start at zero; nonzero E9 retains its source's offset.
+Held local zero remains eligible nonzero dispatch: speed-3 E92 with EE1 fires at
+elapsed ticks 2, 3 and 5. Natural completion before/at/after scheduled writers
+cannot resurrect the old source; deliberate later births retain distinct
+identities. Semantic clocks, gain/pan, release and immutable retiring-generation
+deadlines keep their existing owners. At 48 kHz, a refused replacement at frame
+2,880 ends its 240-frame retirement at 3,120, without extension by later attempts.
+The independent fractional ping-pong vector for `[1,4)` holds sample 3 through
+coordinate 4 and returns to cursor 3/direction +1 after 12 half-frame steps.
+
+These probes consume the actual shared C core, not device capture or a new FT2
+reference extraction. G41C's historical host/reference evidence above is credited
+only within its original scope. The 56 unavailable historical controls remain
+NOT RERUN; no fresh 608-case pass is claimed. Post-song transport tails, the
+separate one-LSB sum-order residual, #566/physical idle-cold qualification,
+performance/RT hardening and final cross-family release acceptance remain OPEN.
+No new listening requirement, performance exception, backend freeze or release
+claim follows from this unchanged-product closure.
 
 ### G40 bounded opt-in FT2 static pan law
 

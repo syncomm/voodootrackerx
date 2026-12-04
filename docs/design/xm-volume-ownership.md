@@ -447,12 +447,14 @@ header volume 0 and cover retained finetune/relative-note controls.
 Tone-portamento `3xx`, `5xy` and volume-column `Fx` remain target-only paths.
 K00 suppresses note-only selection; ED0 carries ordinary state, a valid delayed
 note resets at its nonzero tick, and an out-of-row delay does not trigger.
-E9 repeats reset channel semantics even for an empty route. Rxy retains its
-existing scheduler; its FT2 repeat timing/state parity is not promoted.
-The new public fixture and runtime tests share the adapter's exact frames and
-window state. New-source onset still initializes immediately in VTX versus
-FT2's 5 ms ramp; source replacement DSP and downstream mix policies are
-unchanged.
+E9 repeats reset channel semantics even for an empty route and retain their
+source offset. E90, Rxy and delayed births start at cursor zero without erasing
+9xx memory. Rxy retains its accepted counter, nibble memory and semantic carry.
+The [bounded integrated G41 contract](../ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
+qualifies this composition across natural completion and later genuine births;
+stale writers cannot resurrect an old generation. G02's C-owned 5 ms onset and
+G03/G21's immutable retiring-generation deadlines remain independent of the
+moving cursor. Post-song tails retain their separate owner.
 
 ## G08 ordinary volume-column slides
 

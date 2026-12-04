@@ -58,7 +58,7 @@ Start here for what each command does. A Closed status covers its named bounded 
 | `6xy` | Vibrato + volume slide | Implemented | Closed | Shared vibrato settings and `Axy`/`5xy`/`6xy` volume amount | Both | Combines vibrato with a volume slide, keeping the current sample running. Bounded in-song ordering and zero-amount restoration are verified. |
 | `7xy` | Tremolo | Implemented | Closed | Remembers speed and depth separately | Not applicable | Pulses the current note’s volume without changing its stored base volume. Bounded shared-modulation and reset behavior are verified. |
 | `8xx` | Set panning | Implemented | Closed | None | Not applicable | Places the sound between left and right. The FT2 comparison profile uses the verified reference pan law; VTX keeps its documented linear-pan default ([scope](ft2-xm-closure-matrix.md#g40-bounded-opt-in-ft2-static-pan-law)). |
-| `9xx` | Sample offset | Implemented | Partial | Remembers the offset; `900` reuses it | Not applicable | Starts a sample partway through instead of at its beginning. Broader loop/end integration and unavailable historical-input checks remain unqualified ([bounded offset/loop proof](ft2-xm-closure-matrix.md#g41-bounded-offset-admission-and-shared-ping-pong-geometry)). |
+| `9xx` | Sample offset | Implemented | Closed | Remembers the offset; `900` reuses it | Not applicable | Starts a sample partway through in 256 decoded-frame units. Bounded loop/end, completion and retrigger composition is verified; historical-input and release limits remain explicit ([integrated G41 proof](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)). |
 | `Axy` | Volume slide | Implemented | Closed | Volume amount shared with `5xy`/`6xy`; unseeded `A00` restores output | Not applicable | Gradually raises or lowers note volume on later ticks. A row with no later ticks does not seed or apply the slide. |
 | `Bxx` | Position jump | Implemented | Closed | None | Not applicable | Jumps to another song order, including valid authored cycles with user Loop off. Live preparation stays bounded; analysis/offline keep finite guards and cyclic SONG TIME stays `--:--`. |
 | `Cxx` | Set volume | Implemented | Closed | None | Not applicable | Sets the note’s channel volume immediately, within the tracker volume range. Sample-header volume supplies the default rather than a second multiplier. |
@@ -72,7 +72,7 @@ Start here for what each command does. A Closed status covers its named bounded 
 | `E6x` | Pattern loop | Implemented | Partial | Pattern-local loop start and repeat counter per channel | Not applicable | Repeats part of the current pattern, using row 0 when its channel has no applicable E60 marker. Cold live entry and explicit user Loop use executed state under [#516](design/user-pattern-loop-continuation.md); local qualification is complete and submitted-head native CI/maintainer acceptance remains required. Known difference — intentionally not emulated: numeric anchors/counters do not leak between patterns. |
 | `E7x` | Tremolo control | Implemented | Closed | Persistent tremolo waveform/reset setting, separate from vibrato | Not applicable | Chooses the tremolo waveform and whether a new note restarts its cycle. The verified ramp follows FT2’s shared-phase quirk. |
 | `E8x` | Inert in FT2 XM | FT2-inert | Closed | None | Not applicable | Does nothing in FT2 XM. Use `8xx` for panning; the audible E8 alias is outside this target. |
-| `E9x` | Retrigger note | Implemented | Partial | No ordinary interval replay; `E90` has separate row-entry behavior | Not applicable | Restarts the current sample at a chosen tick interval; `E90` restarts on row entry. Whole-runtime tails and unusual released/delayed-note combinations remain unqualified. |
+| `E9x` | Retrigger note | Implemented | Closed | No ordinary interval replay; `E90` has separate row-entry behavior | Not applicable | Restarts the current sample at eligible local tick phases; `E90` restarts on row entry. Bounded in-song offset/completion and held/delayed/released composition is verified; post-song tails remain separate ([scope](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)). |
 | `EAx` | Fine volume slide up | Implemented | Closed | Remembers the fine-up volume amount; `EA0` reuses it | Not applicable | Raises note volume once at row entry. A cold zero amount restores held output without inventing remembered history. |
 | `EBx` | Fine volume slide down | Implemented | Closed | Remembers the fine-down volume amount; `EB0` reuses it | Not applicable | Lowers note volume once at row entry. Upward/downward memories are independent. |
 | `ECx` | Note cut | Implemented | Closed | None | Linear + Amiga | Cuts note volume on the chosen tick. The sample keeps advancing, so a later volume command can reveal it again. |
@@ -1090,10 +1090,12 @@ support alone does not close these domains:
   Combined bounded G30 verification and the six-family G39 in-song
   4xy/6xy/7xy/Bx interactions are closed. Their integer engines and 6xy timing
   retain their qualified contracts; full-tail and reference exclusions remain.
-- **Sources and loops:** merged G41B closes bounded 9xx/900 admission, memory and
-  refused-source retirement. Bounded G41C is CLOSED for shared C period-`2L` geometry with
+- **Sources and loops:** integrated G41 is CLOSED for bounded in-song offset,
+  loop/end, natural completion and retrigger composition without production changes.
+  Merged G41B retains 9xx/900 admission, memory and refused-source retirement.
+  G41C retains shared C period-`2L` geometry with
   ordinary continuation, caps upper reads at `loopEnd-1` and admits valid `L=1`.
-  [Historical-input and integration limits](ft2-xm-closure-matrix.md#g41-bounded-offset-admission-and-shared-ping-pong-geometry)
+  [Historical-input and release limits](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
   remain explicit. Sample/instrument
   changes must preserve exact routing, defaults, silent clocks and note-only
   carry. Bare note97+ED0...EDF (zero instrument and volume bytes) now releases at

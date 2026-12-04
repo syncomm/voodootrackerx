@@ -193,19 +193,18 @@ bounded contracts; they do not establish full command or audible parity.
   exception preserved; hosted native retains weekly and explicit-SHA manual runs.
   Existing submitted-head native requirements use this gate; other release gates
   remain separate.
-  Masked-zero Kxx Policy A is accepted through merged #571. [F00 safe timing](xm-effect-support.md#intentional-f00-safe-zero-speed-policy)
-  codification is CLOSED on this branch after focused local Debug/optimized
-  qualification, preserving production. Submitted-head ordinary CI including
-  ROWSTACK1, full physical native admission and Gregory's review/merge remain
-  required. The precedence parent stays PARTIAL for unavailable historical EE2
-  input provenance and integrated cross-family qualification, owned by Gregory
-  with Codex execution under a separate contract. G41 integration, tails/host-offline
-  parity, focused A5, Wave B hardening, Wave C integrated qualification and the
-  final cross-family audit precede an immutable candidate/tag; release/freeze stay HOLD.
+  Masked-zero Kxx Policy A and [F00 safe timing](xm-effect-support.md#intentional-f00-safe-zero-speed-policy)
+  are accepted through merged #571/#572. The precedence parent stays PARTIAL for
+  unavailable historical EE2 input provenance and integrated cross-family qualification, owned by Gregory
+  with Codex execution under a separate contract. Bounded integrated G41 is CLOSED.
+  Next are post-song tails/runtime-offline parity, engineering hardening,
+  composition readiness and the final comprehensive cross-family audit/integrated
+  release qualification. A5 coverage belongs to that final audit, not a separate
+  workstream. These gates precede an immutable candidate/tag; release/freeze stay HOLD.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
-  Known families include G40 pan law, G41 sample boundaries,
-  relevant E-commands, volume-column gaps and remaining loaded-Amiga pitch coverage.
+  Closed G40/G41 scopes remain distinct from remaining E-command,
+  volume-column and loaded-Amiga pitch coverage obligations.
   Pan-envelope arithmetic/clock quirks, interactions beyond closed bounded
   G02/G03/G04/G05/G32/G33/G34/G35/G36,
   and remaining envelope/pitch arithmetic must be resolved or explicitly
@@ -243,10 +242,15 @@ accounted FT2 changes, and the original paired performance ceilings.
 G41B admission/memory/retirement is merged in [PR #534](https://github.com/syncomm/voodootrackerx/pull/534).
 G41C's bounded shared cursor/continuation and valid one-frame loop contract is
 **CLOSED** with original performance gates; its [evidence and limitations](ft2-xm-closure-matrix.md#g41-bounded-offset-admission-and-shared-ping-pong-geometry)
-retain 56 historical-only controls. After submission, native arm64 CI and Gregory's
-merge, run a separate maintainer-local BIG real-corpus discovery audit, then bounded
-issue repairs and adversarial integrated release acceptance. G41 integration stays
-PARTIAL; Gregory owns residual discovery, integration and release acceptance.
+retain 56 historical-only controls. Its original native/host and performance
+qualification remains credited within that scope.
+The [integrated G41 sample lifecycle](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
+is **CLOSED** after focused existing regressions and independent conformance
+probes, without production changes or another corpus census. Ordinary exact-head
+CI including ROWSTACK1, the existing native scope policy and Gregory's review/merge
+govern this documentation submission. Unavailable historical controls remain
+NOT RERUN. Post-song tails/runtime-offline parity come next; Gregory retains
+final cross-family discovery and release acceptance. No release/freeze is earned.
 The bounded [#516 contract](design/user-pattern-loop-continuation.md) implements
 cold live entry and explicit user Loop after G41. Local qualification is complete;
 submitted-head native CI and the Stop→Play regression qualification above (Codex),

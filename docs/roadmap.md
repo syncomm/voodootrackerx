@@ -193,8 +193,11 @@ bounded contracts; they do not establish full command or audible parity.
   exception preserved; hosted native retains weekly and explicit-SHA manual runs.
   Existing submitted-head native requirements use this gate; other release gates
   remain separate.
-  Next is the separate K20 held-zero decision, then F00; the precedence parent
-  remains PARTIAL. Codex owns focused qualification; Gregory owns policy and acceptance.
+  Masked-zero Kxx Policy A codification is CLOSED on this branch after focused
+  local qualification, preserving the existing product. Submitted-source ordinary
+  CI and full physical admission remain required. F00 is next; the precedence
+  parent stays PARTIAL with F00 separately owned by Codex/Gregory. Gregory owns
+  review/merge; broader release gates remain OPEN.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
   Known families include G40 pan law, G41 sample boundaries,

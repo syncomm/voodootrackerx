@@ -62,13 +62,13 @@ install a runner, daemon, signing service, account or network configuration.
 | --- | --- |
 | Selected app / package Debug ASan | 103 / 69 exact named cases |
 | Full optimized app with existing DEBUG test hooks | 1,919 exact named cases |
-| Full optimized package, DEBUG off and testable | 1,007 exact named cases |
+| Full optimized package, DEBUG off and testable | 1,012 exact named cases |
 | Optimized guard controls | Four actual SIGTRAP outcomes |
 | Ordinary optimized product | DEBUG off, non-ASan, XCTest-free |
 
-Preparation discovers 1,919 app and 1,022 package Debug cases without executing
-test methods; the seven decorated delayed-release additions leave ASan 103/69
-and the app 1,919 roster unchanged.
+Preparation discovers 1,919 app and 1,027 package Debug cases without executing
+test methods; the seven decorated delayed-release and five masked-zero policy additions leave
+ASan 103/69 and the app 1,919 roster unchanged.
 
 No failure, skip or expected failure is accepted. Update counts only with a
 legitimate reviewed selector delta; counts alone never replace exact rosters.

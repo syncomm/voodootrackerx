@@ -238,7 +238,8 @@ key/envelope/fadeout once per tick, including already-released channels.
 
 Nonzero Kxx keeps ordinary row-entry operations. At nonzero tick, apply the
 column writer before the matching low-five-bit release: K21 releases at tick 1;
-K20 has no nonzero invocation and is not raw K00. Outside-speed ticks are omitted,
+Masked-zero nonliteral parameters are inert at fresh and held phases under the
+intentional policy below. Outside-speed ticks are omitted,
 without clamping or undoing row-entry reset. Note97 may release at tick zero and
 again at a later K tick; these are distinct operations.
 
@@ -249,6 +250,35 @@ reset facts: untouched cold fadeout stays zero; an ordinary reset establishes
 released key state. Disabled and enabled-envelope consumers retain their actual
 cold segments rather than fabricating unity. Completed sources stay completed,
 and declared empty routes preserve exact headers without first-playable fallback.
+
+### Intentional masked-zero Kxx and raw K00 held policy
+
+Policy A retains raw nonzero K20/K40/K60/K80/KA0/KC0/KE0 as inert release
+commands on fresh entry and every held phase, regardless of EEx. Never normalize
+these bytes to literal K00. Ordinary selection, exact routing, sounding cached
+defaults, instrument reset, playable birth, scalar/pan writers and note97 release
+retain their own entry semantics. K01/K21 retain their matching eligible local
+ticks after the column writer; K1F/K3F stay out of speed at speeds 1/3/6.
+
+An admitted literal K00 release occurs once on fresh entry and does not repeat
+at held local zero.
+A no-envelope upward column slide can therefore recover volume on later positive
+ticks, including held zero, without another cut. The modern clone at
+`87be42543dac82cf802b5bddad917bda62ace131` instead releases masked-zero aliases
+on held zero and repeats raw K00 there; its repeated cuts are a separate
+intentionally retained difference. This is not a DOS FT2 parity claim. Bounded
+natural-witness discovery found no exact masked-zero/EEx input. The observed
+fractional-BPM coordinate difference with reference precise BPM disabled remains
+separate; this policy changes no clock or compatibility promise.
+
+[MaskedZeroKxxPolicyTests](../../tests/vtx_render_bounded_xm/MaskedZeroKxxPolicyTests.swift)
+and the versioned public fixture pin this existing behavior through shared C
+output and bounded continuation. Codification is CLOSED on this branch after
+focused local qualification; submitted-source ordinary CI, full physical native
+admission and Gregory's review/merge remain acceptance gates. The precedence
+parent stays PARTIAL with F00 separately owned by Codex/Gregory. G23/G24, Q8,
+pan release, routing Policy B and unavailable/completed source lifetimes remain
+unchanged.
 
 ### Ordinary key-off retained scalar publication
 
@@ -272,7 +302,7 @@ pins independent targets/PCM, conflicts, both modes/rates and bounded continuati
 This bounded publication contract is CLOSED after local qualification;
 submitted-head CI, physical native qualification and Gregory's listening/merge
 remain acceptance gates. Decorated ED follows the bounded composition below;
-K20 held zero remains OPEN for Codex's separate contract and Gregory's decision.
+Masked-zero Kxx follows the intentional Policy A contract above; F00 stays separate.
 
 ### Pure delayed key-off
 
@@ -282,7 +312,7 @@ phases. It uses the existing causal release decision, preserves the first releas
 origin, and never resets or creates a source. Out-of-speed requests do nothing;
 ordinary note97 stays immediate. The accepted bounded pure-release contract is
 CLOSED. Decorated ED composes this release authority with the writers below;
-K20 held-zero dispatch remains a separate residual contract.
+Masked-zero Kxx follows Policy A above; F00 remains a separate residual contract.
 
 ### Decorated delayed key-off
 
@@ -324,7 +354,7 @@ pins independent targets/PCM, effective clocks, pan, memory and native continuat
 at both rates/modes. The bounded contract is CLOSED after local qualification;
 ordinary submitted-head CI, exact-source physical native qualification and
 Gregory's listening/merge remain acceptance gates. The precedence parent stays
-PARTIAL with K20 owned separately, followed by F00.
+PARTIAL with F00 separately owned by Codex/Gregory; masked-zero Kxx follows Policy A above.
 
 ### Delayed instrument-only ED1...EDF (G23)
 

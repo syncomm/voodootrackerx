@@ -69,6 +69,7 @@ is_allowed_tracker_fixture() {
     tests/reference-xm/generated/rxy-counter-timing-carry.xm | \
     tests/reference-xm/generated/delayed-instrument-only-edx.xm | \
     tests/reference-xm/generated/noteoff-kxx-precedence.xm | \
+    tests/reference-xm/generated/masked-zero-kxx-v1.xm | \
     tests/reference-xm/generated/pure-delayed-keyoff-v1-minimal-linear.xm | \
     tests/reference-xm/generated/pure-delayed-keyoff-v1-minimal-amiga.xm | \
     tests/reference-xm/generated/pure-delayed-keyoff-v1-held-linear.xm | \

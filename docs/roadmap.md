@@ -193,11 +193,15 @@ bounded contracts; they do not establish full command or audible parity.
   exception preserved; hosted native retains weekly and explicit-SHA manual runs.
   Existing submitted-head native requirements use this gate; other release gates
   remain separate.
-  Masked-zero Kxx Policy A codification is CLOSED on this branch after focused
-  local qualification, preserving the existing product. Submitted-source ordinary
-  CI and full physical admission remain required. F00 is next; the precedence
-  parent stays PARTIAL with F00 separately owned by Codex/Gregory. Gregory owns
-  review/merge; broader release gates remain OPEN.
+  Masked-zero Kxx Policy A is accepted through merged #571. [F00 safe timing](xm-effect-support.md#intentional-f00-safe-zero-speed-policy)
+  codification is CLOSED on this branch after focused local Debug/optimized
+  qualification, preserving production. Submitted-head ordinary CI including
+  ROWSTACK1, full physical native admission and Gregory's review/merge remain
+  required. The precedence parent stays PARTIAL for unavailable historical EE2
+  input provenance and integrated cross-family qualification, owned by Gregory
+  with Codex execution under a separate contract. G41 integration, tails/host-offline
+  parity, focused A5, Wave B hardening, Wave C integrated qualification and the
+  final cross-family audit precede an immutable candidate/tag; release/freeze stay HOLD.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
   Known families include G40 pan law, G41 sample boundaries,

@@ -118,6 +118,13 @@ class NativePackageReleaseCountTests(unittest.TestCase):
             'MaskedZeroKxxPolicyTests/testRawK00NonrepeatAndNonzeroAliasReleaseOriginsRemainDistinct',
             'MaskedZeroKxxPolicyTests/testVersionedWitnessPCMSourceCursorAndNativeContinuationAtHeldBoundaries',
         ]
+        self.cases += [
+            'F00SafeTimingPolicyTests/testF00KeepsHeldDelayReleaseClocksAndSourceBirths',
+            'F00SafeTimingPolicyTests/testF00PreservesInheritedTimingAndNonzeroChannelWriters',
+            'F00SafeTimingPolicyTests/testF00PreservesTraversalPrecedenceFiniteEndAndBoundedAuthoredCycles',
+            'F00SafeTimingPolicyTests/testF00RawCommandsColdOriginsAndFreshPlaybackKeepIndependentTiming',
+            'F00SafeTimingPolicyTests/testF00WholeSplitWindowStreamAndSharedCRuntimePCMRemainIdentical',
+        ]
         self.cases[0] = "XMVolumeEnvelopeQ8Tests/testNongridPanHasItsOwnPointDomainAndPublicVolumeFixtureMatchesEveryWindow"
 
     def output(self, cases):
@@ -126,11 +133,11 @@ class NativePackageReleaseCountTests(unittest.TestCase):
         return "\n".join(rows + [f"Executed {len(cases)} tests, with 0 failures"])
 
     def test_full_count_includes_policy_b_pan_q8_warm_reset_before_first_lxx_and_renamed_g31(self):
-        self.assertEqual(HELPER.PACKAGE_RELEASE_COUNT, 1012)
+        self.assertEqual(HELPER.PACKAGE_RELEASE_COUNT, 1017)
         self.assertEqual(HELPER.package_cases(self.output(self.cases), HELPER.PACKAGE_RELEASE_COUNT, self.cases),
                          self.cases)
         self.assertEqual(HELPER.package_cases(self.output(self.cases).replace(
-            "0 failures", "0 failures (0 unexpected) in 1.234 (1.234) seconds"), 1012, self.cases), self.cases)
+            "0 failures", "0 failures (0 unexpected) in 1.234 (1.234) seconds"), 1017, self.cases), self.cases)
 
     def test_incomplete_nonpassing_or_stale_package_counts_still_fail_closed(self):
         exact = self.output(self.cases)
@@ -139,9 +146,9 @@ class NativePackageReleaseCountTests(unittest.TestCase):
                    self.output(self.cases + ["Unexpected/testExtra"]),
                    self.output(self.cases[:-1] + self.cases[-2:-1]),
                    self.output(self.cases[:-1] + ["Unexpected/testReplacement"])]
-        invalid += [exact.replace("Executed 1012", f"Executed {count}")
-                    for count in [982, 983, 984, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011]]
-        for case in self.cases[-24:]:
+        invalid += [exact.replace("Executed 1017", f"Executed {count}")
+                    for count in [982, 983, 984, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016]]
+        for case in self.cases[-29:]:
             invalid.append(self.output([name for name in self.cases if name != case]))
             invalid.append(self.output(["Unexpected/testReplacement" if name == case else name
                                         for name in self.cases]))
@@ -150,11 +157,11 @@ class NativePackageReleaseCountTests(unittest.TestCase):
         invalid += [exact.replace("0 failures", summary) for summary in
                     ["1 failures", "0 failures (1 unexpected)", "0 failures, 1 expected failure",
                      "0 failures, 1 skipped"]]
-        invalid.append(exact + "\nExecuted 1012 tests, with 1 failures")
+        invalid.append(exact + "\nExecuted 1017 tests, with 1 failures")
         for text in invalid:
             with self.subTest(text=text[-100:]), self.assertRaises(AssertionError):
                 HELPER.package_cases(text, HELPER.PACKAGE_RELEASE_COUNT, self.cases)
-        for stale_count in [982, 983, 984, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1013]:
+        for stale_count in [982, 983, 984, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1018]:
             with self.subTest(stale_count=stale_count), self.assertRaises(AssertionError):
                 HELPER.package_cases(exact, stale_count)
 

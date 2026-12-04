@@ -118,6 +118,12 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   delivery are unchanged; no index survives into a replacement plan or callback.
 - Nonzero Fxx speed/BPM commands govern their own row from tick 0 through the
   shared frame plan, including runtime event application and sample-time follow.
+  F00 preserves positive speed/BPM and continues finite/bounded traversal under
+  the [intentional safe policy](xm-effect-support.md#intentional-f00-safe-zero-speed-policy).
+  Raw cells remain intact; a later F00 cannot supersede nonzero writers. Bounded
+  tests/docs codification is CLOSED on this branch after local Debug/optimized
+  qualification; submitted-head ordinary/native CI and Gregory's review/merge
+  remain acceptance gates.
 - Regular `1xx`/`2xx` directional memory is admitted by executed nonzero ticks.
   Effective speed-1 rows neither seed nor replace it; `100`/`200` replay only
   admitted history. Linear and Amiga `1xx`/`2xx` share this admission rule.
@@ -257,12 +263,12 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   decorated ED contract also composes eligible release → sounding cached defaults
   → authored setters, skipping fine-volume commands while preserving legal slides
   and note97 pitch/memory eligibility. No reset/re-key occurs. Its bounded contract
-  is CLOSED after local qualification, pending ordinary CI, physical native
-  qualification and Gregory's listening/merge. The precedence parent stays
-  PARTIAL with F00 separately owned by Codex/Gregory. Masked-zero Kxx Policy A
-  codification is CLOSED on this branch after focused local qualification;
-  submitted-source ordinary CI, full physical admission and Gregory's review/merge
-  remain required. Admitted raw K00 releases once at entry without held repetition; later
+  is CLOSED and accepted through merged #570. The precedence parent stays
+  PARTIAL for unavailable historical EE2 input provenance and integrated
+  cross-family qualification, owned by Gregory with Codex execution under a
+  separate contract. Masked-zero Kxx Policy A is accepted through merged #571;
+  the separate F00 bounded codification and its acceptance gates are stated above.
+  Admitted raw K00 releases once at entry without held repetition; later
   no-envelope slides can recover volume. See
   [the intentional masked-zero policy](design/xm-volume-ownership.md#intentional-masked-zero-kxx-and-raw-k00-held-policy) and
   [decorated release ownership](design/xm-volume-ownership.md#decorated-delayed-key-off).

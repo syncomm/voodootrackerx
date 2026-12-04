@@ -80,7 +80,7 @@ Start here for what each command does. A Closed status covers its named bounded 
 | `EEx` | Pattern delay | Implemented | Closed | None | Not applicable | Holds the row longer while tick effects keep running. Ordinary timing and bounded jump/break/loop combinations are verified. |
 | `EFx` | Inert in FT2 XM | FT2-inert | Closed | None | Not applicable | Does nothing in FT2 XM. Destructive MOD funk/invert-loop and XM macro hacks are not enabled. |
 | `F01...F1F` / `F20...FFF` | Speed / BPM | Implemented | Closed | None | Not applicable | Changes ticks per row or tempo immediately on this row. The last speed and last tempo commands win independently; `F20` is a valid tempo. |
-| `F00` | Zero speed boundary | Implemented | Known difference | None | Not applicable | Requests the zero-speed boundary. Known difference — unresolved: VTX ignores it; FT2 zero-speed traversal still needs characterization and an explicit transport decision. |
+| `F00` | Safe zero-speed policy | Implemented | Known difference | None | Not applicable | Intentional timing no-op: preserves positive speed/BPM and nonzero channel writers; bounded policy CLOSED. See [the accepted policy](#intentional-f00-safe-zero-speed-policy). |
 | `Gxx` | Global volume | Implemented | Closed | None | Not applicable | Sets the whole song’s volume. Notes and held output observe the change in channel execution order. |
 | `Hxy` / `H00` | Global volume slide | Implemented | Known difference | Remembers one global-slide amount; unseeded `H00` is a no-op | Not applicable | Gradually changes the whole song’s volume. Known difference — intentionally not emulated: `H00` without previous slide history leaves volume alone where FT2 can make a small volume change. |
 | `Kxx` | Key off | Implemented | Partial | None | Not applicable | Releases the note on a chosen tick so its envelope/fadeout can continue. Unusual delayed/held-row release combinations and full tail qualification remain open. |
@@ -157,7 +157,7 @@ Instrument defaults, ongoing notes and envelopes also interact. A cut can silenc
 | `EEx` | Recorded scope: bounded G35 ordinary timing. Last-channel x holds (x+1)*S actual ticks at effective same-row Fxx speed/BPM; EE0 cancels an earlier delay. One fresh entry, then nonzero dispatch on every elapsed tick including wrapped zero. Bounded local EEx+B/D/E6 precedence is implemented under G38A; G38B closes the bounded pattern-local/safety policy. Reference memory: None. |
 | `EFx` | Dummy dispatch; no destructive MOD invert-loop/funk behavior. OpenMPT XM macro hacks are outside FT2 v1. Reference memory: None. |
 | `F01...F1F` / `F20...FFF` | Nonzero command-row tick-zero timing is closed. `F20` is valid XM BPM 32. Last speed and last BPM each win in left-to-right channel order. Reference memory: None. |
-| `F00` | VTX ignores it; pinned FT2 writes zero speed/tick state. Resulting traversal needs characterization and explicit closure rationale; nonzero Fxx stays closed. Reference memory: None. |
+| `F00` | Intentional safe timing no-op; no Stop, pause, zero-duration row or implicit F01. Raw content and nonzero Fxx channel order remain intact. [Bounded policy](#intentional-f00-safe-zero-speed-policy) CLOSED; reference zero-state traversal is deliberately not reproduced. Reference memory: None. |
 | `Gxx` | Recorded scope: channel-turn birth/held-target delivery. One clamped `0...64` global; fresh notes observe their channel turn, including same-cell Gxx. Later writers do not backfill earlier targets. Real later publications refresh from held gain even when calculated gain was unchanged; whole/window/runtime share source-generation order. Generic ramps, onset and broader mix parity remain separate. Reference memory: None. |
 | `Hxy` / `H00` | Recorded scope: G12 timing / G13 memory; retained cold artifact difference. Nonzero ticks `1..<effectiveSpeed`, upper nibble wins, clamp `0...64`. F01 neither seeds nor replaces memory. Seeded H00 uses G12 ascending channel turns and held targets against one song-global volume; later writers do not revise earlier targets. FT2's cold zero-memory target-refresh artifact is intentionally not emulated. Reference memory: Independent channel-local whole byte; cold `H00` is a true no-op. |
 | `Kxx` | G24 bounded precedence closed: raw K00 suppresses ordinary starts and owns note97+K00 once; release → cached restore → column/Cxx/8xx writers. Literal K00 does not repeat on held zero. Nonzero Kxx uses low five bits after column writers, except K20/K40/K60/K80/KA0/KC0/KE0, which remain inert on fresh and held phases under [intentional Policy A](design/xm-volume-ownership.md#intentional-masked-zero-kxx-and-raw-k00-held-policy). Out-of-speed omits release. Cold key/fadeout carry and once-per-tick finalization preserve source/cache ownership. Both-rate canonical-host delivery and startup attribution pass; the overall product ≤1 s startup target remains outstanding. Reference memory: None. |
@@ -613,9 +613,9 @@ both inert. [MilkyTracker](https://milkytracker.org/docs/manual/MilkyTracker.htm
 says E8 does not work in FT2 and describes F00 as stopping; OpenMPT describes
 65535 ticks. Pinned FT2's
 [Fxx handler](https://github.com/8bitbubsy/ft2-clone/blob/87be42543dac82cf802b5bddad917bda62ace131/src/ft2_replayer.c#L801-L814)
-writes zero speed/tick state. VTX's ignored F00 therefore remains a known
-difference needing explicit scope rationale and delivery characterization.
-Neither description changes the closed XM F20/BPM-32 boundary.
+writes zero speed/tick state. VTX deliberately keeps positive timing under the
+[accepted safe policy](#intentional-f00-safe-zero-speed-policy). Neither external
+description changes the closed XM F20/BPM-32 boundary.
 
 Current implementation evidence is in the
 [adapter pitch handlers](../app/VoodooTrackerX/VoodooTrackerX/PlaybackSongAdapter+PitchEffects.swift),
@@ -628,6 +628,37 @@ and [retrigger dispatch](../app/VoodooTrackerX/VoodooTrackerX/PlaybackSongAdapte
 pin existing units, replay, modulation and zero-command contracts; E90 row-entry
 tests additionally pin exact source routing, carry, reset and release metadata.
 The matrix retains the distinguishing reference controls and remaining gaps.
+
+### Intentional F00 safe zero-speed policy
+
+F00 is a timing no-op under the accepted safe musical policy. It preserves the
+positive effective speed and BPM and continues ordinary finite or bounded
+traversal. It does not request Stop, pause, zero-duration rows, F01 or a default
+speed reset. Multiple F00 commands do not change timing; an F00 after a valid
+nonzero speed or BPM writer cannot supersede it. Each last nonzero speed and BPM
+writer still governs its own row from tick zero, in existing channel order.
+Raw F00 remains represented and exportable within the existing supported subset;
+execution does not normalize the cell. Invalid header handling stays separate.
+
+The pinned modern clone's `setSpeed` writes zero to its unsigned 16-bit speed/tick
+state. A bounded executable observation of its unchanged tick dispatcher records
+F00 at tick 0, then tick 65535, with song-playing still true. At the external
+cap after 100 calls at 125 BPM it remains on the same row; the blank control
+reaches the song-end flag after 24 calls. A final F03 restores ordinary progression, whereas
+a final F00 supersedes it in that reference. This is bounded tick-dispatch
+evidence, without reference PCM/host delivery or a claim of exact Stop, indefinite
+hang, or DOS-original equivalence. VTX intentionally retains positive musical
+progress instead of reproducing that zero-speed state.
+
+[F00SafeTimingPolicyTests](../tests/vtx_render_bounded_xm/F00SafeTimingPolicyTests.swift)
+pins inherited and competing timing, held/delayed/released sources, traversal,
+cold origins and exact whole/split/window/stream/shared-C output in both modes
+and rates, including fractional BPM. Raw `ignoredF00` diagnostics are unapplied;
+executed timing, ticks, frames, source births/releases and cursors match blank
+controls. The bounded contract is CLOSED on this branch after focused local
+Debug and optimized DEBUG-off qualification. Submitted-head ordinary CI including
+ROWSTACK1, full physical native admission and Gregory's review/merge remain
+acceptance gates. Host/DAC, integrated tails, #566 and callback safety stay separate.
 
 ### Frequency Table Support
 
@@ -1073,17 +1104,17 @@ support alone does not close these domains:
   pins timing, Q8/fadeout, routes and C output. Ordinary note97 without EDx now
   publishes its accepted G24 scalar on the retained sounding event; the
   [bounded publication contract](design/xm-volume-ownership.md#ordinary-key-off-retained-scalar-publication)
-  is CLOSED after local qualification, pending submitted-head CI, physical native
-  qualification and Gregory's listening/merge. The bounded
+  is CLOSED and accepted through merged #568. The bounded
   [decorated ED composition](design/xm-volume-ownership.md#decorated-delayed-key-off)
-  is also CLOSED after local qualification: release, sounding cached defaults,
+  is also CLOSED and accepted through merged #570: release, sounding cached defaults,
   dispatch-owned setters; fine volume is skipped and legal slides/memory retain
-  their eligibility. No reset/re-key occurs. Ordinary CI, physical native
-  qualification and Gregory's listening/merge remain required. Masked-zero Kxx
-  Policy A codification is CLOSED on this branch after focused local qualification;
-  submitted-source ordinary CI, full physical admission and Gregory's review/merge
-  remain required. F00 stays separately owned by Codex/Gregory; the parent remains
-  PARTIAL and G23/G24/G35/G38 retain their bounded authorities.
+  their eligibility. No reset/re-key occurs. Masked-zero Kxx
+  Policy A is accepted through merged #571. The separate [F00 safe policy](#intentional-f00-safe-zero-speed-policy)
+  is CLOSED on this branch, pending submitted-head CI, full physical admission and
+  Gregory's review/merge. The precedence parent remains PARTIAL for unavailable
+  historical EE2 input provenance and integrated cross-family qualification, owned
+  by Gregory with Codex execution under a separate contract. G23/G24/G35/G38 retain
+  their bounded authorities.
 
 See [volume ownership](design/xm-volume-ownership.md) and
 [reset/output targets](design/xm-reset-output-ramp.md) for retained policies and
@@ -1105,8 +1136,8 @@ or explicit accepted rationale; aggregate audio correlation is not closure.
   destructive funk or XM macro behavior would change the target.
 - X5/X6/X9/XA, Y/Z and other OpenMPT/ModPlug hacks are extensions outside v1.
   V/W remain classification-only unknowns, not inferred extensions.
-- F00 is a known difference awaiting explicit closure rationale, separate from
-  the completed nonzero Fxx contract. No new exclusion is adopted here.
+- F00 intentionally preserves positive timing under the [bounded safe policy](#intentional-f00-safe-zero-speed-policy).
+  Its codification is CLOSED; the completed nonzero Fxx contract remains separate.
 
 ### Maintenance Note
 

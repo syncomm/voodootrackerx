@@ -273,10 +273,12 @@ separate; this policy changes no clock or compatibility promise.
 
 [MaskedZeroKxxPolicyTests](../../tests/vtx_render_bounded_xm/MaskedZeroKxxPolicyTests.swift)
 and the versioned public fixture pin this existing behavior through shared C
-output and bounded continuation. Codification is CLOSED on this branch after
-focused local qualification; submitted-source ordinary CI, full physical native
-admission and Gregory's review/merge remain acceptance gates. The precedence
-parent stays PARTIAL with F00 separately owned by Codex/Gregory. G23/G24, Q8,
+output and bounded continuation. Codification is CLOSED and accepted through merged #571. The separate
+[F00 safe timing policy](../xm-effect-support.md#intentional-f00-safe-zero-speed-policy)
+is CLOSED on this branch with its own submitted-head qualification/merge gates.
+The precedence parent stays PARTIAL for unavailable historical EE2 input provenance
+and integrated cross-family qualification, owned by Gregory with separately
+authorized Codex execution. G23/G24, Q8,
 pan release, routing Policy B and unavailable/completed source lifetimes remain
 unchanged.
 
@@ -299,10 +301,9 @@ also checks newly admitted scalars before either generic gain or final-output
 delivery; completed/retiring generations retain historical identity without a
 publication grant. [OrdinaryKeyOffScalarTests](../../tests/vtx_render_bounded_xm/OrdinaryKeyOffScalarTests.swift)
 pins independent targets/PCM, conflicts, both modes/rates and bounded continuation.
-This bounded publication contract is CLOSED after local qualification;
-submitted-head CI, physical native qualification and Gregory's listening/merge
-remain acceptance gates. Decorated ED follows the bounded composition below;
-Masked-zero Kxx follows the intentional Policy A contract above; F00 stays separate.
+This bounded publication contract is CLOSED and accepted through merged #568.
+Decorated ED follows the bounded composition below; masked-zero Kxx follows
+Policy A above, and F00 follows its separate safe timing policy.
 
 ### Pure delayed key-off
 
@@ -312,7 +313,7 @@ phases. It uses the existing causal release decision, preserves the first releas
 origin, and never resets or creates a source. Out-of-speed requests do nothing;
 ordinary note97 stays immediate. The accepted bounded pure-release contract is
 CLOSED. Decorated ED composes this release authority with the writers below;
-Masked-zero Kxx follows Policy A above; F00 remains a separate residual contract.
+Masked-zero Kxx follows Policy A above; F00 has its separate [safe timing closure](../xm-effect-support.md#intentional-f00-safe-zero-speed-policy).
 
 ### Decorated delayed key-off
 
@@ -351,10 +352,10 @@ not adopted; this is a musical policy, not a DOS FT2 parity claim.
 
 [DecoratedDelayedKeyOffTests](../../tests/vtx_render_bounded_xm/DecoratedDelayedKeyOffTests.swift)
 pins independent targets/PCM, effective clocks, pan, memory and native continuation
-at both rates/modes. The bounded contract is CLOSED after local qualification;
-ordinary submitted-head CI, exact-source physical native qualification and
-Gregory's listening/merge remain acceptance gates. The precedence parent stays
-PARTIAL with F00 separately owned by Codex/Gregory; masked-zero Kxx follows Policy A above.
+at both rates/modes. The bounded contract is CLOSED and accepted through merged
+#570. The precedence parent stays PARTIAL for unavailable historical EE2 input provenance and integrated cross-family
+qualification (Gregory, with separately authorized Codex execution). Masked-zero
+Kxx follows Policy A above; F00 has its separate safe timing closure.
 
 ### Delayed instrument-only ED1...EDF (G23)
 

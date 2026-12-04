@@ -20,7 +20,7 @@ import time
 APP_RELEASE_COUNT = 1919
 
 # Full optimized suite, including warm-reset, before-first Lxx and pure ED release.
-PACKAGE_RELEASE_COUNT = 1012
+PACKAGE_RELEASE_COUNT = 1017
 
 # Exact public selectors; no discovery-based reduction, skip or duplicate allowance.
 APP = [

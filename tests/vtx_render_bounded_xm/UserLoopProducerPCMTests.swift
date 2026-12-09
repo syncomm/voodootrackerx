@@ -3,6 +3,52 @@ import Foundation
 import XCTest
 
 final class UserLoopProducerPCMTests: XCTestCase {
+    func testFiniteTerminalEnvelopeTailMatchesIndependentRampAndOfflinePCM() throws {
+        for rate in [44_100.0, 48_000] { for linear in [true, false] {
+            let tick = Int(rate / 50), end = tick * 2, stop = tick * 6
+            let sample = PlaybackSample(instrumentIndex: 1, sampleIndex: 0,
+                pcm: [0.5, 0.5, 0.5, 0.5], volume: 1, relativeNote: 0, finetune: 0,
+                baseSampleRate: 8363, loopStart: 0, loopLength: 4, loopType: 1)
+            let envelope = PlaybackVolumeEnvelope(enabled: true,
+                points: [.init(tick: 0, value: 64), .init(tick: 4, value: 0)],
+                sustainPointIndex: nil, loopStartPointIndex: nil, loopEndPointIndex: nil,
+                typeFlags: 1, fadeout: 0)
+            let input = PlaybackSong(title: "Public finite envelope tail", orders: [.init(orderIndex: 0, patternIndex: 0)],
+                patternsByIndex: [0: .init(index: 0, rows: (0..<2).map {
+                    .init(index: $0, cells: [.init(note: $0 == 0 ? 49 : 0,
+                        instrument: $0 == 0 ? 1 : 0, volumeColumn: 0, effectType: 0, effectParam: 0)])
+                })], instrumentsByIndex: [1: .init(index: 1, samples: [sample], volumeEnvelope: envelope,
+                    noteSampleMap: Array(repeating: 0, count: 96))], restartOrderIndex: 0,
+                endBehavior: .stopAtEnd, initialTiming: .init(speed: 1, bpm: 125), usesLinearFrequencyTable: linear)
+            let request = PlaybackSongOfflineRenderRequest(song: input,
+                config: .init(sampleRate: rate, channelCount: 1), frames: stop)
+            let offline = PlaybackSongOfflineRenderer().render(request)
+            for frame in [end - 1, end, end + 1, 3 * tick, 4 * tick, 5 * tick, stop - 1] {
+                let expected = max(0, 0.5 * (1 - Float(frame - tick) / Float(4 * tick)))
+                XCTAssertEqual(offline.block.interleavedPCM[frame], expected, accuracy: 1e-7)
+            }
+            for cap in [1, 2] {
+                let producer = try PlaybackSongUserLoopProducer(song: input,
+                    initialPosition: .init(orderIndex: 0, patternIndex: 0, rowIndex: 0), sampleRate: rate,
+                    sourceGeneration: 7, transportEpoch: 9, mode: .finiteSong, terminalTailFrames: stop - end)
+                var batches = [PlaybackSongUserLoopProducer.Batch]()
+                repeat {
+                    batches.append(try producer.next(minimumHorizonFrames: Int.max, maximumRows: cap))
+                } while batches.last?.terminalStopReason == nil
+                XCTAssertEqual(batches.last?.endFrame, end)
+                XCTAssertEqual(batches.last?.runtimeEndFrame, stop)
+                let consumer = Consumer(rate: rate)
+                let actual = try consumer.render(batches.map { ($0.adapterPlan, $0.runtimeEndFrame) },
+                    partitions: [1, 127, 31, 509])
+                let first = zip(actual, offline.block.interleavedPCM).enumerated().first { $0.element.0 != $0.element.1 }
+                XCTAssertNil(first?.offset, "First tail mismatch: \(String(describing: first?.offset)); rate=\(rate), cap=\(cap)")
+                XCTAssertEqual(actual.count, stop)
+                XCTAssertEqual(actual[3 * tick], 0.25)
+                XCTAssertEqual(actual[5 * tick], 0)
+            }
+        } }
+    }
+
     func testAuthoredBxxWindowsMatchFiniteExpandedPCMThroughTwelvePasses() throws {
         for rate in [44_100.0, 48_000] { for linear in [true, false] { for origin in [0, 1] { for cap in [1, 3, 5] {
             let song = try AuthoredBxxProofFixture.make(linear: linear)
@@ -54,7 +100,7 @@ final class UserLoopProducerPCMTests: XCTestCase {
         for linear in [true, false] { for rate in [44_100.0, 48_000] { for cap in [1, 3] {
             let input = FiniteSongProducerProofFixture.make(linear: linear)
             let oracle = RuntimeCMixerAdapterEventPlan.make(song: input, sampleRate: rate,
-                initialPosition: FiniteSongProducerProofFixture.origin)
+                initialPosition: FiniteSongProducerProofFixture.origin, terminalTailFrames: Int(rate * 3))
             let end = try XCTUnwrap(oracle.plannedSongEndFrame)
             let tailFrames = Int(rate * 3) // App's default runtime song-end tail.
             let stopFrame = end + tailFrames

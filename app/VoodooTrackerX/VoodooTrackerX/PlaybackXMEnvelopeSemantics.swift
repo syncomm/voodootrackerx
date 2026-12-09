@@ -404,9 +404,12 @@ struct PlaybackXMEnvelopeTimeline: Equatable {
          isCancelled: (() -> Bool)? = nil,
          continuationSeed: [Int: ChannelCheckpoint]? = nil,
          importedEventIndices: Set<Int> = [], batchStartFrame: Int = 0,
+         throughFrame: Int? = nil,
          terminalCheckpoint: (([Int: ChannelCheckpoint]) -> Void)? = nil) {
         self.timing = timing
-        endFrame = timing.frameFor(row: timing.rowTimings.count)
+        // Fold a finite tail with its incoming checkpoint; rebuilding it cold
+        // would lose carried envelope, release and audible transition state.
+        endFrame = max(timing.frameFor(row: timing.rowTimings.count), throughFrame ?? 0)
         instrumentsByIdentity = song.instrumentsByIndex.mapValues {
             Instrument(volume: $0.volumeEnvelope, pan: $0.panningEnvelope)
         }

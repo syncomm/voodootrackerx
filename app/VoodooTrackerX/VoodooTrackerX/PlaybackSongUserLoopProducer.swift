@@ -489,7 +489,8 @@ final class PlaybackSongUserLoopProducer {
             timingConfig: .init(speed: framePlan.initialSpeed, bpm: framePlan.initialBPM, sampleRate: sampleRate),
             rowMappings: scratch.mappings, clockRuns: scratch.runs, canonicalTickCount: scratch.ordinal, context: &context,
             automaticPitchBuilder: scratch.automatic, profileSession: nil, totalStart: nil, eligibilityOracle: nil,
-            isCancelled: isCancelled, continuation: input, terminalCheckpoint: { folds = $0 }),
+            isCancelled: isCancelled, continuation: input, terminalCheckpoint: { folds = $0 },
+            terminalTailFrames: isFiniteTerminal ? terminalTailFrames : 0),
             let folds else { throw isCancelled?() == true ? Failure.cancelled : Failure.unavailable }
         let semantic = context.semanticPitchBuilder.exportContinuation(plan: plan,
             terminalChannels: context.channelStates, nextOrdinal: scratch.ordinal)

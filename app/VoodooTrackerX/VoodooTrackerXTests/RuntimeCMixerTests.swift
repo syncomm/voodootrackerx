@@ -6518,9 +6518,10 @@ final class RuntimeCMixerTests: XCTestCase {
         let fixture = try referenceXMFixtureURL("generated/instrument-autovibrato-musical-study-linear.xm")
         let song = try PlaybackSongBuilder.build(from: ModuleMetadataLoader().load(fromPath: fixture.path), modulePath: fixture.path)
         let config = MixerRenderConfig(sampleRate: 48_000, channelCount: 2, mixProfile: .vtx)
-        let frames = 54_709, firstDifferentSample = 54_708 * 2
+        let frames = 742_080, firstDifferentSample = 54_708 * 2
         let plan = PlaybackSongSyntheticAdapter.adapt(song, startOrderIndex: 0, orderCount: 1, sampleRate: config.sampleRate)
-        let runtime = RuntimeCMixerAdapterEventPlan.make(song: song, sampleRate: config.sampleRate, preparedPlan: plan)
+        let runtime = RuntimeCMixerAdapterEventPlan.make(song: song, sampleRate: config.sampleRate,
+            preparedPlan: plan.extendingEnvelopeTail(throughFrame: frames))
         let offline = PlaybackSongOfflineRenderer(preparedPlan: plan)
             .render(.init(song: song, orderCount: 1, config: config, frames: frames))
         try offline.controlAdmission.requireSuccess()
@@ -6539,6 +6540,7 @@ final class RuntimeCMixerTests: XCTestCase {
         let runtime16 = pcm.map { MixerWAVExporter.pcm16Sample(from: $0) }
         let offline16 = offline.block.interleavedPCM.map { MixerWAVExporter.pcm16Sample(from: $0) }
         let differences = runtime16.indices.filter { runtime16[$0] != offline16[$0] }
+        XCTAssertEqual(differences.count, 102)
         XCTAssertEqual(differences.first, firstDifferentSample) // Frame 54708, left channel.
         XCTAssertEqual(zip(runtime16, offline16).map { abs(Int($0) - Int($1)) }.max(), 1)
         // Reused runtime slots sum lead/arp/bass; offline slots sum lead/bass/arp.

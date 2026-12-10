@@ -197,10 +197,22 @@ bounded contracts; they do not establish full command or audible parity.
   are accepted through merged #571/#572. The precedence parent stays PARTIAL for
   unavailable historical EE2 input provenance and integrated cross-family qualification, owned by Gregory
   with Codex execution under a separate contract. Bounded integrated G41 is CLOSED.
-  Next are post-song tails/runtime-offline parity, engineering hardening,
-  composition readiness and the final comprehensive cross-family audit/integrated
-  release qualification. A5 coverage belongs to that final audit, not a separate
-  workstream. These gates precede an immutable candidate/tag; release/freeze stay HOLD.
+  The bounded [post-song tail repair](design/xm-reset-output-ramp.md#finite-post-song-envelope-targets)
+  is CLOSED for its bounded implementation/local musical contract with Gregory's
+  listening acceptance. Registered performance remains **FAIL / scoped integration
+  exception** for this exact repair's one PR only; submitted-head ordinary/native
+  admission and Gregory's review/merge remain mandatory. The
+  [measured exception and unchanged limits](design/xm-reset-output-ramp.md#c14-integration-only-performance-exception)
+  grant no later-PR or release waiver.
+  Next after merge is concentrated planning/performance/whole-app resource work
+  on integrated main, including the remaining #516 resource backlog. It must
+  restore all three unchanged performance gates on the final release candidate.
+  Remaining hardening, composition readiness and the comprehensive cross-family
+  audit/integrated release qualification follow. The separate exact-scope
+  one-LSB study residual requires bounded canonical arithmetic/order and real-time
+  cost disposition in hardening and the final audit, owned by Gregory with Codex
+  execution. A5 coverage belongs to that final audit, not a separate workstream.
+  These gates precede an immutable candidate/tag; release/freeze stay HOLD.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
   Closed G40/G41 scopes remain distinct from remaining E-command,

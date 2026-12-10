@@ -58,6 +58,103 @@ func makeAuthoredBxxTestSong(linear: Bool = true, passes: Int? = nil) throws -> 
 /// Uses the existing normal full-plan Core as PCM oracle; only production continuation
 /// chooses/interprets each bounded batch and prepares the native commands.
 final class RuntimeLoopNativeBatchStoragePCMTests: XCTestCase {
+    func testFinitePostSongTargetsMatchOfflineAtSelectedOriginAndClearExactlyOnce() throws {
+        for rate in [44_100.0, 48_000] { for linear in [true, false] {
+            for (loop, enabled, released) in [(1, true, false), (2, true, true),
+                                             (0, true, false), (1, false, false), (1, false, true)] {
+                let tick = Int(rate / 50), end = 2 * tick, stop = 6 * tick
+                func row(_ index: Int, note: UInt8 = 0) -> PlaybackRow {
+                    .init(index: index, cells: [.init(note: note, instrument: note == 49 ? 1 : 0,
+                        volumeColumn: 0, effectType: 0, effectParam: 0)])
+                }
+                let sample = makePlaybackSample(pcm: [0.5, 0.5, 0.5, 0.5], baseSampleRate: 8363,
+                    loopStart: 0, loopLength: 4, loopType: loop)
+                let envelope = PlaybackVolumeEnvelope(enabled: enabled,
+                    points: [.init(tick: 0, value: 64), .init(tick: 4, value: released ? 64 : 0)],
+                    sustainPointIndex: nil, loopStartPointIndex: nil, loopEndPointIndex: nil,
+                    typeFlags: enabled ? 1 : 0, fadeout: released ? 8192 : 0)
+                let base = makePlaybackSong(orderPatternIndices: [0, 1], patternRowsByIndex: [
+                    0: [row(0)], 1: [row(0), row(1, note: 49), row(2, note: released ? 97 : 0)]],
+                    instrumentsByIndex: [1: .init(index: 1, samples: [sample], volumeEnvelope: envelope,
+                        noteSampleMap: Array(repeating: 0, count: 96))], initialTiming: .init(speed: 1, bpm: 125))
+                let input = PlaybackSong(title: base.title, orders: base.orders, patternsByIndex: base.patternsByIndex,
+                    instrumentsByIndex: base.instrumentsByIndex, restartOrderIndex: 0, endBehavior: .stopAtEnd,
+                    initialTiming: base.initialTiming, usesLinearFrequencyTable: linear)
+                let origin = PlaybackPosition(orderIndex: 1, patternIndex: 1, rowIndex: 1)
+                let cold = RuntimeCMixerAdapterEventPlan.make(song: input, sampleRate: rate, initialPosition: origin)
+                let request = PlaybackSongOfflineRenderRequest(song: input, startOrderIndex: 1,
+                    config: .init(sampleRate: rate, channelCount: 1), frames: stop)
+                let offline = PlaybackSongOfflineRenderer(preparedPlan: cold.plan).render(request)
+                try offline.controlAdmission.requireSuccess()
+                let expected = offline.block.interleavedPCM + [Float(0)]
+                let key = try XCTUnwrap(PlaybackPreparationKey(instanceEpoch: UUID(), documentID: UUID(),
+                    sampleRate: rate, frequencyMode: linear ? .linear : .amiga,
+                    traversalBounds: .init(lowerOrder: 0, upperOrder: 2), origin: .cold(order: 1, row: 1),
+                    terminalTailFrames: stop - end))
+                let fullPlan = try XCTUnwrap(RuntimeAdapterPlanPreparationHooks().makePlan(
+                    input, rate, nil, key, PlaybackPreparationCancellation()))
+                XCTAssertEqual(fullPlan.plannedSongEndFrame, end)
+                let policy = RuntimeCMixerSongEndTailPolicy(tailSeconds: Double(stop - end) / rate,
+                    tailPolicy: "public_tail_regression", configurationWarning: nil)
+                let full = RuntimeCMixerRenderCore(config: request.config,
+                    outputPolicy: .resolve(environment: [RuntimeCMixerOutputPolicy.gainEnvironmentKey: "1"]),
+                    songEndTailPolicy: policy)
+                full.configureAdapterEventSchedule(fullPlan.eventStorage, runtimeFrameOffset: 0, plannedSongEndFrame: end)
+                defer { full.stopAll() }
+                var fullPCM = [Float]()
+                while fullPCM.count < expected.count {
+                    fullPCM += render(full, count: min(257, expected.count - fullPCM.count))
+                }
+                XCTAssertEqual(fullPCM, expected)
+                for cap in [1, 2] {
+                    let producer = try PlaybackSongUserLoopProducer(song: input, initialPosition: origin, sampleRate: rate,
+                        sourceGeneration: 7, transportEpoch: 9, mode: .finiteSong, terminalTailFrames: stop - end)
+                    let scope = RuntimeLoopNativeScope(documentHigh: 1, documentLow: 2, sourceGeneration: 7,
+                        transportEpoch: 9, sampleRateBits: rate.bitPattern, semanticVersion: 1,
+                        linearFrequencyMode: linear, order: 1, pattern: 1, firstRow: 0, lastRow: 2, transportKind: .finiteSong)
+                    let channel = RuntimeLoopNativeTwoSlotChannel(scope: scope), generation = Generation()
+                    let native = RuntimeCMixerRenderCore(config: request.config,
+                        outputPolicy: .resolve(environment: [RuntimeCMixerOutputPolicy.gainEnvironmentKey: "1"]),
+                        songEndTailPolicy: policy)
+                    defer { native.stopAll(); channel.shutdownAfterCallbackQuiescence() }
+                    var terminal = false
+                    repeat {
+                        let reservation = try XCTUnwrap(channel.reserve())
+                        let batch = try producer.next(minimumHorizonFrames: Int.max, maximumRows: cap)
+                        let storage = try RuntimeLoopNativeBatchStorage(batch: batch, scope: scope, trackerChannelCount: 1,
+                            cache: generation.cache, sourceSong: input)
+                        XCTAssertTrue(channel.publish(reservation, header: storage.header, retaining: storage))
+                        if batch.sequence == 1 { guard case .admitted = channel.begin(at: 0) else { return XCTFail("Native admission") } }
+                        terminal = batch.terminalStopReason != nil
+                    } while !terminal
+                    native.configureNativeLoopDelivery(channel: channel, scope: scope, trackerChannelCount: 1,
+                        keepingAlive: generation, recordsOccurrences: true)
+                    var actual = [Float]()
+                    for boundary in [end - 1, end, end + 1, stop - 1, stop, stop + 1] {
+                        while actual.count < boundary { actual += render(native, count: min(257, boundary - actual.count)) }
+                        if boundary < stop { XCTAssertNil(native.consumeRuntimeSongContinuationCompletion()) }
+                        if boundary == stop - 1 { XCTAssertEqual(native.snapshot().activeVoiceCount, loop == 0 ? 0 : 1) }
+                        if boundary == stop { XCTAssertEqual(native.snapshot().activeVoiceCount, 0) }
+                    }
+                    XCTAssertEqual(actual, expected)
+                    let completed = try XCTUnwrap(native.consumeRuntimeSongContinuationCompletion())
+                    XCTAssertEqual(completed.musicalEndFrame, UInt64(end))
+                    XCTAssertEqual(completed.runtimeEndFrame, UInt64(stop))
+                    XCTAssertNil(native.consumeRuntimeSongContinuationCompletion())
+                    XCTAssertNil(native.consumeNativeLoopPlanningFailure())
+                    let occurrences = native.drainNativeLoopOccurrences()
+                    XCTAssertEqual(occurrences.failures, 0)
+                    XCTAssertTrue(occurrences.events.allSatisfy { $0.plannedFrame == $0.appliedFrame })
+                    if loop != 0 && enabled && !released {
+                        XCTAssertEqual(actual[end], 0.375)
+                        XCTAssertEqual(actual[3 * tick], 0.25)
+                        XCTAssertEqual(actual[5 * tick], 0)
+                    }
+                }
+            }
+        } }
+    }
+
     func testAuthoredBxxNativeSequencePCMAndOwnershipThroughTwelvePassesWithLoopOffAndOn() throws {
         for rate in [44_100.0, 48_000] { for linear in [true, false] {
             for (origin, explicit) in [(0, false), (1, false), (1, true)] { for cap in [1, 3, 5] {

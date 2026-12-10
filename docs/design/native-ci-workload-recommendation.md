@@ -27,7 +27,7 @@ commit-list truncation limits require full qualification. Unknowns never expand
 the allowlist. JSON records event, source SHA, reason, completeness, count and paths.
 
 The native helper requires 103 app ASan / 69 package ASan /
-1,919 optimized app / 1,017 optimized package cases and four expected traps. The app
+1,920 optimized app / 1,018 optimized package cases and four expected traps. The app
 count includes the five Clear Song Data admission regressions and two additional
 writer/export keymap tests, two pan-Q8 runtime/writer cases and one logical pan
 release runtime guard and one warm volume-reset runtime guard; the package count
@@ -38,8 +38,9 @@ policy regression, plus the six `PureDelayedKeyOffTests` methods for the bounded
 bare note97+EDx release policy and the six `OrdinaryKeyOffScalarTests` methods
 for retained-source scalar publication, plus the seven `DecoratedDelayedKeyOffTests`
 methods, the five unconditional `MaskedZeroKxxPolicyTests` methods and the five
-unconditional `F00SafeTimingPolicyTests` methods. Debug discovery is 1,919 app /
-1,032 package without method execution.
+unconditional `F00SafeTimingPolicyTests` methods. Post-song-tail coverage adds one
+app native-boundary regression and one unconditional package PCM regression.
+Debug discovery is 1,920 app / 1,033 package without method execution.
 Missing/replaced new selectors and stale 994-/1,000-/1,007-/1,012-case summaries are negative
 controls alongside existing roster failures. The G31
 pan assertion is renamed, without adding a case. Count controls reject stale,

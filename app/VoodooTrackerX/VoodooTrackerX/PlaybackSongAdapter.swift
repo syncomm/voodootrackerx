@@ -734,14 +734,14 @@ enum PlaybackSongSyntheticAdapter {
     /// Canceled construction never exposes a partial semantic plan to its caller.
     static func adaptCancellable(_ song: PlaybackSong, sampleRate: Double,
         profileSession: AdapterPlanProfileSession?, initialPosition: PlaybackPosition?,
-        isCancelled: (() -> Bool)?) -> PlaybackSongSyntheticPlan? {
+        isCancelled: (() -> Bool)?, terminalTailFrames: Int = 0) -> PlaybackSongSyntheticPlan? {
         var cancelled = false
         let check: (() -> Bool)? = isCancelled.map { predicate in
             { if !cancelled { cancelled = predicate() }; return cancelled }
         }
         return adapt(song, startOrderIndex: 0, orderCount: song.orders.count, sampleRate: sampleRate,
             profileSession: profileSession, initialPosition: initialPosition, eligibilityOracle: nil,
-            isCancelled: check)
+            isCancelled: check, terminalTailFrames: terminalTailFrames)
     }
 
     private static func adapt(
@@ -750,7 +750,7 @@ enum PlaybackSongSyntheticAdapter {
         initialPosition: PlaybackPosition? = nil,
         eligibilityOracle: ((Int, Int, PlaybackSongSyntheticPlan) -> Bool)?,
         globalVolumeProjectionOracle: ((PlaybackSongFxxTimingPlan, inout AdapterRowContext) -> Void)? = nil,
-        isCancelled: (() -> Bool)? = nil
+        isCancelled: (() -> Bool)? = nil, terminalTailFrames: Int = 0
     ) -> PlaybackSongSyntheticPlan? {
         let totalStart = profileSession?.beginPhase()
         let traversalStart = profileSession?.beginPhase()
@@ -873,7 +873,8 @@ enum PlaybackSongSyntheticAdapter {
             rowMappings: rowMappings, clockRuns: clockRuns, canonicalTickCount: canonicalTickCount,
             context: &context, automaticPitchBuilder: automaticPitchBuilder,
             profileSession: profileSession, totalStart: totalStart, eligibilityOracle: eligibilityOracle,
-            isCancelled: isCancelled)
+            isCancelled: isCancelled,
+            terminalTailFrames: traversalPlan.stopReason == .songEnd && !traversalPlan.guardHit ? terminalTailFrames : 0)
     }
 
     // Preparation-only profile values must not reserve row-interpreter stack space.
@@ -1029,7 +1030,10 @@ enum PlaybackSongSyntheticAdapter {
         profileSession: AdapterPlanProfileSession?, totalStart: UInt64?,
         eligibilityOracle: ((Int, Int, PlaybackSongSyntheticPlan) -> Bool)?, isCancelled: (() -> Bool)?,
         continuation: ContinuationFoldInput? = nil,
-        terminalCheckpoint: ((ContinuationFoldOutput) -> Void)? = nil) -> PlaybackSongSyntheticPlan? {
+        terminalCheckpoint: ((ContinuationFoldOutput) -> Void)? = nil,
+        terminalTailFrames: Int = 0) -> PlaybackSongSyntheticPlan? {
+        let tailEnd = timingPlan.frameFor(row: timingPlan.rowTimings.count).addingReportingOverflow(terminalTailFrames)
+        guard terminalTailFrames >= 0, !tailEnd.overflow else { return nil }
         let safeOrderCount = max(0, orderCount)
         let rowTimingDiagnostics = timingPlan.rowTimingDiagnostics
         let canonicalTickClock = PlaybackSongCanonicalTickClock(runs: clockRuns, totalCanonicalTicks: canonicalTickCount,
@@ -1096,6 +1100,7 @@ enum PlaybackSongSyntheticAdapter {
             isCancelled: isCancelled, continuationSeed: continuation?.envelope,
             importedEventIndices: continuation?.importedEventIndices ?? [],
             batchStartFrame: continuation?.batchStartFrame ?? 0,
+            throughFrame: tailEnd.partialValue,
             terminalCheckpoint: terminalCheckpoint == nil ? nil : { terminalEnvelope = $0 })
         if isCancelled?() == true { return nil }
         if let continuation {

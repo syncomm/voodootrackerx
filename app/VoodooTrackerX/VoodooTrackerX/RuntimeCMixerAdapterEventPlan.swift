@@ -474,7 +474,8 @@ struct RuntimeCMixerAdapterEventPlan: Equatable {
         isCancelled: (() -> Bool)? = nil,
         lifetimeProbe: RuntimeCMixerAdapterPlanLifetimeProbe? = nil,
         lookupOnlySourceCount: Int = 0,
-        admittedFrames: Range<Int>? = nil
+        admittedFrames: Range<Int>? = nil,
+        terminalTailFrames: Int = 0 // Fresh construction only; a prepared plan owns its folded extent.
     ) -> RuntimeCMixerAdapterEventPlan {
         let makeStart = profileSession?.beginPhase()
         guard let song else {
@@ -488,7 +489,7 @@ struct RuntimeCMixerAdapterEventPlan: Equatable {
         }
         let adaptedPlan = preparedPlan ?? PlaybackSongSyntheticAdapter.adaptCancellable(song,
             sampleRate: sampleRate, profileSession: profileSession, initialPosition: initialPosition,
-            isCancelled: isCancelled)
+            isCancelled: isCancelled, terminalTailFrames: terminalTailFrames)
         return finishAdaptedPlan(consume adaptedPlan, song: song, sampleRate: sampleRate,
             rowCaptureRetention: rowCaptureRetention, profileSession: profileSession,
             makeStart: makeStart, isCancelled: isCancelled, lifetimeProbe: lifetimeProbe,

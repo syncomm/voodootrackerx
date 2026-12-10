@@ -24,6 +24,7 @@ struct PlaybackPreparationKey: Equatable, Sendable {
     let backendVersion: UInt64
     let plannerVersion: UInt64
     let renderProfile: UInt64
+    let terminalTailFrames: Int // Cache identity includes the finite output extent.
 
     init?(
         instanceEpoch: UUID, transportEpoch: UInt64 = 0, documentID: UUID,
@@ -32,9 +33,9 @@ struct PlaybackPreparationKey: Equatable, Sendable {
         traversalBounds: Bounds = .init(lowerOrder: 0, upperOrder: 1),
         origin: Origin = .cold(order: 0, row: 0), purpose: Purpose = .normalPlay,
         loopScope: LoopScope? = nil, backendVersion: UInt64 = 1,
-        plannerVersion: UInt64 = 1, renderProfile: UInt64 = 0
+        plannerVersion: UInt64 = 1, renderProfile: UInt64 = 0, terminalTailFrames: Int = 0
     ) {
-        guard sampleRate.isFinite, sampleRate > 0,
+        guard sampleRate.isFinite, sampleRate > 0, terminalTailFrames >= 0,
               traversalBounds.lowerOrder >= 0,
               traversalBounds.upperOrder > traversalBounds.lowerOrder else { return nil }
         if case let .cold(order, row) = origin {
@@ -58,6 +59,7 @@ struct PlaybackPreparationKey: Equatable, Sendable {
         self.backendVersion = backendVersion
         self.plannerVersion = plannerVersion
         self.renderProfile = renderProfile
+        self.terminalTailFrames = terminalTailFrames
     }
 }
 
@@ -465,7 +467,7 @@ struct RuntimeAdapterPlanPreparationHooks: Sendable {
               origin.orderIndex == order, origin.rowIndex == row else { return nil }
         return RuntimeCMixerAdapterEventPlan.make(song: song, sampleRate: rate, profileSession: profile,
             rowCaptureRetention: .runtimeFinalized, initialPosition: origin,
-            isCancelled: { cancellation.isCancelled })
+            isCancelled: { cancellation.isCancelled }, terminalTailFrames: key.terminalTailFrames)
     }
 }
 
@@ -1919,7 +1921,9 @@ final class PlaybackEngine: PlaybackTransport {
                           row: purpose == .editRefresh ? 0 : intendedColdPosition?.rowIndex ?? 0), purpose: purpose,
             loopScope: purpose == .editRefresh ? activePatternLoopRange.map {
                 .init(order: $0.orderIndex, pattern: $0.patternIndex)
-            } : nil)
+            } : nil,
+            terminalTailFrames: purpose == .normalPlay || purpose == .resetSeek
+                ? runtimeCMixerSongEndTailPolicy.tailFrames(sampleRate: audioEngine.audioBufferSampleRate) : 0)
     }
 
     private func isCurrentPrewarm(_ job: RuntimeAdapterPlanPrewarmJob) -> Bool {

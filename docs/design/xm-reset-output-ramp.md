@@ -201,6 +201,58 @@ controls remain unchanged. G35 ordinary EEx remains CLOSED.
 G38A/G38B close bounded traversal policy; selected-order blocker #516 and
 post-G41 performance/CI audits remain OPEN.
 
+### Finite post-song envelope targets
+
+Natural finite completion retains each source's actual key, envelope, fadeout,
+cursor and pitch state. Full-plan preparation and a finite continuation's terminal
+batch fold the existing envelope timeline through the configured tail using the
+final tempo. Continuation uses its incoming checkpoint, rather than rebuilding
+carried state cold. This adds envelope/fade targets, not song rows, effect dispatch,
+source births or a fabricated key-off. Held notes retain sustain; already released
+notes continue their authored envelope and integer fadeout. Disabled envelopes and
+natural one-shot completion keep their existing laws.
+
+The musical end remains the exclusive traversal boundary. Runtime clears voices
+at `musicalEnd + ceil(sampleRate * tailSeconds)` and acknowledges finite completion
+only after C reaches that frame; no new stop ramp is introduced. Zero-tail end-frame
+writers precede clearing. Explicit Stop, authored cycles and explicit user Loop
+retain their existing boundaries. Tail extent participates in full-plan cache
+identity. No C DSP or callback scheduling change is involved.
+
+The bounded semantic correction is CLOSED for its implementation and local
+musical contract. Gregory reports no truly detectable listening differences.
+Integration uses the specific performance exception below and still requires
+submitted-head ordinary/native admission and Gregory's review/merge.
+Independent constant-PCM expectations, selected-origin
+native boundary tests and the public release fixture cover 44.1/48 kHz and both
+pitch modes. Actual CoreAudio PCM16 agrees exactly for that release fixture,
+including its declared 100 ms tail; callback padding is accounted separately.
+This is not a universal Float32 or cross-profile parity claim. The separately
+bounded numerical difference below remains unchanged.
+
+#### C14 integration-only performance exception
+
+Gregory authorizes one-PR integration of this exact finite-tail repair while its
+registered performance qualification remains **FAIL / scoped integration
+exception**. The original protocol and thresholds are unchanged:
+
+| Registered p50, ms | Main | Tail repair | Candidate limit | Result |
+| --- | ---: | ---: | ---: | --- |
+| Sentinel planning | 978.5225 | 1014.3810 | 972 | FAIL |
+| Sentinel first Play | 976.8645 | 1013.6235 | 1000 | FAIL |
+| Heavy planning | 1913.4620 | 1942.4905 | 2333 | PASS |
+
+All 40 same-origin replay controls passed. Main also misses planning. The paired
+planning delta has median +27.4225 ms and range -10.095 to +111.248 ms;
+differences of medians do not establish causal attribution.
+
+This exception permits only integration of the accepted tail behavior. It grants
+no performance pass, later-PR exception, CI/native-policy relaxation or release
+waiver. Concentrated planning/performance/whole-app resource work on integrated
+main must address the existing resource backlog, including the remaining #516
+obligations. All three unchanged gates are mandatory on the final release
+candidate. Backend freeze and v0.5 remain HOLD.
+
 ### Bounded musical-study numerical difference
 
 Status: **BOUNDED-NUMERICAL-DIFFERENCE**, limited to the original public
@@ -222,12 +274,20 @@ while `0x3e16752c` projects to offline 4814. This establishes Float32 addition
 reassociation, separately from G21 semantics/retirement and #512's fixed strict
 Float32 contribution failure. It does not claim a direct hardware Float32 capture.
 
-The focused public-study prefix regression pins this first coordinate and both
-Float32 results without allowing a frame or birth shift. Archived historical
+The public-study regression pins all 742,080 song-and-tail frames, the 102 PCM16
+coordinates, this first coordinate and both Float32 results without allowing a
+frame or birth shift. Current CoreAudio PCM16 reproduces those 102 coordinates;
+no direct hardware Float32 capture is claimed. Archived historical
 counts are not byte-reproduced claims because the original files are unavailable.
 Broader whole-runtime and mode/rate qualification remains **OPEN**; this narrow
 policy grants no general one-LSB allowance, fitted gain/time correction or
 universal FT2/host PCM-equality claim. G40 remains open before backend freeze.
+
+This residual is separate from finite-tail closure. Engineering hardening and
+the final cross-family audit own its bounded canonical arithmetic/order and
+real-time cost disposition, with Gregory responsible for acceptance and Codex
+for execution. The exact regression and comparison scope remain mandatory;
+this tail repair changes neither C summation order nor its numerical policy.
 
 ### G06 panning-envelope factor
 

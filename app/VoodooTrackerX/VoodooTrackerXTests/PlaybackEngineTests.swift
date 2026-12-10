@@ -490,7 +490,7 @@ final class PlaybackEngineTests: XCTestCase {
         engine.play(from: nil)
         XCTAssertEqual(output.generatedConfigureCount, 1)
         XCTAssertEqual(output.plan, RuntimeCMixerAdapterEventPlan.make(song: song, sampleRate: 100,
-            rowCaptureRetention: .runtimeFinalized))
+            rowCaptureRetention: .runtimeFinalized, terminalTailFrames: 300))
         XCTAssertFalse(try XCTUnwrap(output.plan?.plan).$xmChannelRows.isFullCapture)
         XCTAssertEqual(probe.values.filter { $0.kind == "constructorStarted" }.count, 1)
         XCTAssertEqual(probe.maxima.constructors, 1)
@@ -529,7 +529,7 @@ final class PlaybackEngineTests: XCTestCase {
         engine.play(from: nil)
         wait(for: [waiter], timeout: 10)
         XCTAssertEqual(output.plan, RuntimeCMixerAdapterEventPlan.make(song: newest, sampleRate: 100,
-            rowCaptureRetention: .runtimeFinalized))
+            rowCaptureRetention: .runtimeFinalized, terminalTailFrames: 300))
         let events = probe.values
         XCTAssertEqual(events.filter { $0.kind == "constructorStarted" }.count, 2)
         XCTAssertEqual(events.filter { $0.kind == "sourceAcquired" }.count, 2)
@@ -601,7 +601,7 @@ final class PlaybackEngineTests: XCTestCase {
             if !changeRate {
                 XCTAssertEqual(output.plan, RuntimeCMixerAdapterEventPlan.make(
                     song: makeRuntimeAdapterPlaybackSong(patternIndex: 7, usesLinearFrequencyTable: false), sampleRate: 100,
-                    rowCaptureRetention: .runtimeFinalized))
+                    rowCaptureRetention: .runtimeFinalized, terminalTailFrames: 300))
             }
         }
     }
@@ -773,7 +773,8 @@ final class PlaybackEngineTests: XCTestCase {
             // Selected Play must construct its own cold history within full traversal bounds.
             engine.play(from: .init(moduleTitle: "public-control", songPosition: 1, patternIndex: 1, row: 0))
             let direct = RuntimeCMixerAdapterEventPlan.make(song: song, sampleRate: rate,
-                rowCaptureRetention: .runtimeFinalized, initialPosition: song.position(orderIndex: 1, rowIndex: 0))
+                rowCaptureRetention: .runtimeFinalized, initialPosition: song.position(orderIndex: 1, rowIndex: 0),
+                terminalTailFrames: Int(rate * 3))
             XCTAssertEqual(output.plan, direct)
             XCTAssertFalse(try XCTUnwrap(output.plan?.plan).$xmChannelRows.isFullCapture)
             XCTAssertEqual(output.plan?.plan?.diagnostics.rowMappings.first?.source.orderIndex, 1)

@@ -36,7 +36,7 @@ struct PlaybackSongSyntheticDiagnostics: Equatable {
     var vibratoEffects: [PlaybackSongSyntheticVibratoDiagnostic]
     let keyOffEvents: [PlaybackSongSyntheticKeyOffDiagnostic]
     let eventMappings: [PlaybackSongSyntheticEventMapping]
-    let ignoredCells: [PlaybackSongSyntheticIgnoredCell]
+    let ignoredCells: PlaybackSongIgnoredCells
     let deferredCellFields: [PlaybackSongSyntheticDeferredCellField]
     let eventCoverage: PlaybackSongSyntheticEventCoverageSummary
 
@@ -1762,6 +1762,108 @@ struct PlaybackSongSyntheticEventMapping: Equatable {
     let playbackStep: Double
     let pitchMappingApplied: Bool
     let pitchMappingUsedNeutralStep: Bool
+}
+
+/// Keeps every occurrence addressable while storing the shared empty-cell diagnostic by coordinate.
+struct PlaybackSongIgnoredCells: RandomAccessCollection, Equatable, ExpressibleByArrayLiteral, CustomReflectable, CustomStringConvertible {
+    typealias Element = PlaybackSongSyntheticIgnoredCell
+
+    private enum Entry {
+        case empty(PlaybackPosition, channel: Int)
+        case detailed(Int)
+    }
+
+    // One CoW reference also preserves the full plan's inline layout. All-detailed
+    // prefixes already have identity ordinals and need no second index.
+    private final class Storage {
+        var entries = [Entry]()
+        var details = [Element]()
+        var densePrefix: Int?
+        var capacityHint = 0
+
+        init() {}
+
+        init(copying other: Storage) {
+            entries = other.entries
+            details = other.details
+            densePrefix = other.densePrefix
+            capacityHint = other.capacityHint
+        }
+    }
+
+    private var storage = Storage()
+    private static let emptyColumn = PlaybackSongVolumeColumnDecoder.decode(0)
+    private static let emptyCell = PlaybackCell(note: 0, instrument: 0, volumeColumn: 0, effectType: 0, effectParam: 0)
+
+    init(arrayLiteral elements: Element...) {
+        for element in elements { append(element) }
+    }
+
+    var startIndex: Int { 0 }
+    var endIndex: Int {
+        guard let prefix = storage.densePrefix else { return storage.details.count }
+        return prefix + storage.entries.count
+    }
+
+    subscript(index: Int) -> Element {
+        guard let prefix = storage.densePrefix, index >= prefix else { return storage.details[index] }
+        switch storage.entries[index - prefix] {
+        case let .empty(source, channel):
+            return PlaybackSongSyntheticAdapter.ignoredCell(source: source, channelIndex: channel, cell: Self.emptyCell,
+                reason: .emptyNote, volumeColumn: Self.emptyColumn, hasIgnoredVolumeColumn: false, hasIgnoredEffect: false)
+        case let .detailed(ordinal):
+            return storage.details[ordinal]
+        }
+    }
+
+    private mutating func ensureUniqueStorage() {
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(copying: storage) }
+    }
+
+    mutating func appendEmpty(source: PlaybackPosition, channel: Int) {
+        ensureUniqueStorage()
+        if storage.densePrefix == nil {
+            storage.densePrefix = storage.details.count
+            storage.entries.reserveCapacity(maximumRemainingCapacity)
+        }
+        storage.entries.append(.empty(source, channel: channel))
+    }
+
+    mutating func append(_ value: Element) {
+        ensureUniqueStorage()
+        if storage.densePrefix != nil {
+            storage.entries.append(.detailed(storage.details.count))
+        } else if storage.details.isEmpty {
+            storage.details.reserveCapacity(storage.capacityHint)
+        }
+        storage.details.append(value)
+    }
+
+    mutating func reserveCapacity(_ capacity: Int) {
+        ensureUniqueStorage()
+        storage.capacityHint = Swift.max(capacity, storage.capacityHint)
+        if storage.densePrefix != nil {
+            storage.entries.reserveCapacity(maximumRemainingCapacity)
+        } else if !storage.details.isEmpty {
+            storage.details.reserveCapacity(storage.capacityHint)
+        }
+    }
+
+    private var maximumRemainingCapacity: Int {
+        Swift.max(0, storage.capacityHint - (storage.densePrefix ?? 0))
+    }
+
+    /// Capacity of the two array buffers; copies can share both until their contents diverge.
+    var retainedCapacityBytes: Int {
+        storage.entries.capacity * MemoryLayout<Entry>.stride + storage.details.capacity * MemoryLayout<Element>.stride
+    }
+
+    var detailCount: Int { storage.details.count }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.elementsEqual(rhs) }
+
+    var customMirror: Mirror { Mirror(self, unlabeledChildren: self, displayStyle: .collection) }
+    var description: String { "[" + lazy.map { String(reflecting: $0) }.joined(separator: ", ") + "]" }
 }
 
 struct PlaybackSongSyntheticIgnoredCell: Equatable {

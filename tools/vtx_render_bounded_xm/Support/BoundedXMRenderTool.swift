@@ -3041,7 +3041,7 @@ enum PlaybackSongDiagnosticsJSONExporter {
         ]
     }
 
-    private static func firstSkippedNoteCoordinatesJSON(from ignoredCells: [PlaybackSongSyntheticIgnoredCell]) -> [[String: Any]] {
+    private static func firstSkippedNoteCoordinatesJSON(from ignoredCells: PlaybackSongIgnoredCells) -> [[String: Any]] {
         ignoredCells
             .filter { (1...96).contains($0.note) }
             .prefix(10)

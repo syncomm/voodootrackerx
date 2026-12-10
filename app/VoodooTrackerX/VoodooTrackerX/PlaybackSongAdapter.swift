@@ -556,12 +556,33 @@ enum PlaybackSongSyntheticAdapter {
             )
         }
 
-        private func isCompletelyEmpty(_ cell: PlaybackCell) -> Bool {
-            cell.note == 0 &&
-                cell.instrument == 0 &&
-                cell.volumeColumn == 0 &&
-                cell.effectType == 0 &&
-                cell.effectParam == 0
+    }
+
+    private static func isCompletelyEmpty(_ cell: PlaybackCell) -> Bool {
+        cell.note == 0 && cell.instrument == 0 && cell.volumeColumn == 0 &&
+            cell.effectType == 0 && cell.effectParam == 0
+    }
+
+    /// One uninterrupted row fold. The first empty cell after a writer takes its
+    /// post-tick state; later empty cells only add occurrence coordinates.
+    final class EmptyCellCaptures {
+        private var snapshots = [PlaybackXMChannelRow.ControlSnapshot?]()
+        private(set) var reuseCount = 0
+
+        func invalidate(channel: Int) {
+            if snapshots.indices.contains(channel) { snapshots[channel] = nil }
+        }
+
+        func capture(channel: Int, states: [ChannelState]) -> PlaybackXMChannelRow.ControlSnapshot {
+            if channel >= snapshots.count {
+                snapshots.append(contentsOf: repeatElement(nil, count: channel + 1 - snapshots.count))
+            } else if let existing = snapshots[channel] {
+                reuseCount += 1
+                return existing
+            }
+            let snapshot = PlaybackXMChannelRow.ControlSnapshot(states[channel])
+            snapshots[channel] = snapshot
+            return snapshot
         }
     }
 
@@ -621,7 +642,7 @@ enum PlaybackSongSyntheticAdapter {
         var keyOffEvents = [PlaybackSongSyntheticKeyOffDiagnostic]()
         var effectCommandDiagnostics = [PlaybackSongSyntheticEffectCommandDiagnostic]()
         var eventMappings = [PlaybackSongSyntheticEventMapping]()
-        var ignoredCells = [PlaybackSongSyntheticIgnoredCell]()
+        var ignoredCells = PlaybackSongIgnoredCells()
         var deferredCellFields = [PlaybackSongSyntheticDeferredCellField]()
         var eventCoverage = EventCoverageBuilder()
         var events = [SyntheticTrackerEvent]()
@@ -800,6 +821,7 @@ enum PlaybackSongSyntheticAdapter {
         context.traversalEffectStatuses = traversalEffectStatuses(from: traversalPlan.traversalDiagnostics)
         recordTraversalIndexProfile(profileSession: profileSession, traversalPlan: traversalPlan, context: context, startedAt: traversalStatusStart)
 
+        let emptyCaptures = EmptyCellCaptures()
         let rowIterationStart = profileSession?.beginPhase()
         var eventGenerationNanoseconds: UInt64 = 0
         var semanticPublicationNanoseconds: UInt64 = 0
@@ -839,6 +861,7 @@ enum PlaybackSongSyntheticAdapter {
                 timingPlan: timingPlan,
                 scheduledStartFrame: rowTiming?.rowStartFrame ?? timingPlan.frameFor(row: traversalRow.syntheticRow, tick: 0),
                 nextRow: traversalPlan.rows.indices.contains(rowIndex + 1) ? traversalPlan.rows[rowIndex + 1].row : nil,
+                emptyCaptures: emptyCaptures,
                 context: &context
             )
             if let eventGenerationStart {
@@ -858,7 +881,7 @@ enum PlaybackSongSyntheticAdapter {
             context.rowDiagnostics.append(rowDiagnostic)
         }
         if automaticEnabled { finishInstrumentAutovibratoTail(context: &context, builder: &automaticPitchBuilder) }
-        recordRowConstructionProfile(profileSession: profileSession, context: context,
+        recordRowConstructionProfile(profileSession: profileSession, context: context, emptyCaptureReuses: emptyCaptures.reuseCount,
             automaticPitchBuilder: automaticPitchBuilder, traversalPlan: traversalPlan,
             semanticPublicationNanoseconds: semanticPublicationNanoseconds,
             eventGenerationNanoseconds: eventGenerationNanoseconds, rowIterationStart: rowIterationStart)
@@ -929,7 +952,7 @@ enum PlaybackSongSyntheticAdapter {
     // Profiling-only aggregate fields belong after row execution, outside its live stack.
     @inline(never)
     private static func recordRowConstructionProfile(profileSession: AdapterPlanProfileSession?,
-        context: borrowing AdapterRowContext,
+        context: borrowing AdapterRowContext, emptyCaptureReuses: Int,
         automaticPitchBuilder: borrowing PlaybackSongInstrumentAutovibratoPublication.Builder,
         traversalPlan: PlaybackSongTraversalPlan, semanticPublicationNanoseconds: UInt64,
         eventGenerationNanoseconds: UInt64, rowIterationStart: UInt64?) {
@@ -944,8 +967,14 @@ enum PlaybackSongSyntheticAdapter {
                 AdapterPlanProfileField("synthetic_event_count", context.events.count),
                 AdapterPlanProfileField("event_mapping_count", context.eventMappings.count),
                 AdapterPlanProfileField("ignored_cell_count", context.ignoredCells.count),
+                AdapterPlanProfileField("ignored_cell_detail_count", context.ignoredCells.detailCount),
+                AdapterPlanProfileField("ignored_cell_capacity_bytes", context.ignoredCells.retainedCapacityBytes),
+                AdapterPlanProfileField("ignored_cell_detail_stride", MemoryLayout<PlaybackSongSyntheticIgnoredCell>.stride),
                 AdapterPlanProfileField("voice_state_update_count", context.voiceStateUpdates.count),
                 AdapterPlanProfileField("empty_cell_bypass_count", context.emptyCellFastPathCount),
+                AdapterPlanProfileField("row_control_owner_count", context.xmChannelRows.count - emptyCaptureReuses),
+                AdapterPlanProfileField("row_control_value_stride", MemoryLayout<ChannelState>.stride),
+                AdapterPlanProfileField("row_capture_slot_capacity", context.xmChannelRows.capacity),
                 AdapterPlanProfileField("full_cell_dispatch_count", context.fullCellDispatchCount),
                 AdapterPlanProfileField("selection_fact_count", context.selectionFacts.count),
                 AdapterPlanProfileField("selection_fact_stride", MemoryLayout<PlaybackSongSelectionDispatchFacts.Fact>.stride),
@@ -1328,6 +1357,7 @@ enum PlaybackSongSyntheticAdapter {
         timingPlan: PlaybackSongFxxTimingPlan,
         scheduledStartFrame: Int,
         nextRow: PlaybackRow? = nil,
+        emptyCaptures: EmptyCellCaptures? = nil,
         context: inout AdapterRowContext
     ) -> PlaybackSongSyntheticRowDiagnostic {
         context.currentRowActualTickCount = timingConfig.actualTickCount
@@ -1349,7 +1379,7 @@ enum PlaybackSongSyntheticAdapter {
         context.heldPitchObserver.ensureChannels(row.cells.count)
         appendRowEntryEvents(from: row, source: source, syntheticRow: syntheticRow, song: song,
             timingConfig: timingConfig, timingPlan: timingPlan, scheduledStartFrame: scheduledStartFrame,
-            nextRow: nextRow, context: &context)
+            nextRow: nextRow, emptyCaptures: emptyCaptures, context: &context)
         appendRowContinuationEvents(from: row, source: source, syntheticRow: syntheticRow, song: song,
             timingConfig: timingConfig, timingPlan: timingPlan, context: &context)
         return PlaybackSongSyntheticRowDiagnostic(
@@ -1373,6 +1403,7 @@ enum PlaybackSongSyntheticAdapter {
         timingPlan: PlaybackSongFxxTimingPlan,
         scheduledStartFrame: Int,
         nextRow: PlaybackRow?,
+        emptyCaptures: EmptyCellCaptures?,
         context: inout AdapterRowContext
     ) {
         for channelIndex in row.cells.indices {
@@ -1389,14 +1420,13 @@ enum PlaybackSongSyntheticAdapter {
                 context.emptyCellFastPathCount += 1
                 context.xmChannelRows.append(.init(source: source, channelIndex: channelIndex,
                     syntheticRow: syntheticRow, scheduledFrame: scheduledStartFrame,
-                    controls: context.channelStates[channelIndex], instrumentOnlyReset: nil))
-                context.ignoredCells.append(ignoredCell(
-                    source: source, channelIndex: channelIndex, cell: cell, reason: .emptyNote,
-                    volumeColumn: context.emptyVolumeColumn, hasIgnoredVolumeColumn: false, hasIgnoredEffect: false
-                ))
+                    controlSnapshot: emptyCaptures?.capture(channel: channelIndex, states: context.channelStates)
+                        ?? PlaybackXMChannelRow.ControlSnapshot(context.channelStates[channelIndex]), instrumentOnlyReset: nil))
+                context.ignoredCells.appendEmpty(source: source, channel: channelIndex)
                 context.eventCoverage.recordIgnoredCell(reason: .emptyCell, isNormalNote: false)
                 continue
             }
+            emptyCaptures?.invalidate(channel: channelIndex)
             context.fullCellDispatchCount += 1
             let nextCell = nextRow.flatMap { $0.cells.indices.contains(channelIndex) ? $0.cells[channelIndex] : nil }
             let restoreVibratoAtRowEnd = nextCell.map { $0.effectType != 4 && $0.effectType != 6 } ?? false
@@ -3097,6 +3127,7 @@ enum PlaybackSongSyntheticAdapter {
         // A later channel's Gxx must not see a future slide or tremolo value.
         for channelIndex in row.cells.indices {
             let cell = row.cells[channelIndex]
+            if isCompletelyEmpty(cell) { continue }
             if isDelayedKeyOff(cell) {
                 var state = context.channelStates[channelIndex]
                 let column = PlaybackSongVolumeColumnDecoder.decode(cell.volumeColumn)

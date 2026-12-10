@@ -96,15 +96,17 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   checkpoint and actual source/key state. Musical end, zero-tail writer order and
   C-owned clearing/completion remain unchanged. The bounded correction has local
   numeric/native/CoreAudio evidence in both modes/rates and Gregory's listening
-  acceptance. Its bounded implementation contract is CLOSED; registered
-  performance remains FAIL under the exact repair's one-PR integration exception.
-  Submitted-head ordinary/native admission and Gregory's review/merge are required.
-  Concentrated planning/performance/whole-app resource work follows integration;
-  all three unchanged performance gates remain mandatory on the final release
-  candidate. The public study's separate 102-coordinate one-LSB sum-order
+  acceptance through merged #574. Its performance exception expired at merge.
+  The three registered limits apply to the planning repair and to the integrated
+  release candidate. The public study's separate 102-coordinate one-LSB sum-order
   residual retains its exact scope; canonical arithmetic and real-time cost
   disposition belongs to engineering hardening and the final audit. See the
   [tail contract](design/xm-reset-output-ramp.md#finite-post-song-envelope-targets).
+- During an uninterrupted planning pass, consecutive empty cells on each channel
+  share one immutable control snapshot. Each occurrence keeps its position and
+  diagnostic ordinal. The first empty cell after a writer captures the post-tick
+  state. Full diagnostic inspection resolves empty-cell details from their
+  coordinates; exceptional details retain their complete recorded values.
 - Runtime full row captures retire after semantic construction and before event
   materialization/sorting; ordinal ownership survives. Inspection callers can
   deliberately retain full captures. Construction polls cancellation within row,

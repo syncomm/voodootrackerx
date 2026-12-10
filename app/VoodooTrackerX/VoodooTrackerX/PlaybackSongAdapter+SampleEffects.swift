@@ -145,7 +145,7 @@ extension PlaybackSongSyntheticAdapter {
         voiceStateUpdates: inout [PlaybackSongSyntheticVoiceStateUpdateDiagnostic],
         globalVolume: Int,
         eventMappings: inout [PlaybackSongSyntheticEventMapping],
-        ignoredCells: inout [PlaybackSongSyntheticIgnoredCell],
+        ignoredCells: inout PlaybackSongIgnoredCells,
         deferredCellFields: inout [PlaybackSongSyntheticDeferredCellField],
         eventCoverage: inout EventCoverageBuilder,
         effectType: UInt8? = nil,

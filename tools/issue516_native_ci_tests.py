@@ -126,6 +126,10 @@ class NativePackageReleaseCountTests(unittest.TestCase):
             'F00SafeTimingPolicyTests/testF00WholeSplitWindowStreamAndSharedCRuntimePCMRemainIdentical',
         ]
         self.cases += ["UserLoopProducerPCMTests/testFiniteTerminalEnvelopeTailMatchesIndependentRampAndOfflinePCM"]
+        self.cases += [
+            "EmptyCellConstructionTests/testEmptyRunsShareOnlyUnchangedChannelControlsAcrossWritersAndVaryingRowWidths",
+            "EmptyCellConstructionTests/testIgnoredCellStoragePreservesMixedDetailsAndIndependentCopies",
+        ]
         self.cases[0] = "XMVolumeEnvelopeQ8Tests/testNongridPanHasItsOwnPointDomainAndPublicVolumeFixtureMatchesEveryWindow"
 
     def output(self, cases):
@@ -134,11 +138,11 @@ class NativePackageReleaseCountTests(unittest.TestCase):
         return "\n".join(rows + [f"Executed {len(cases)} tests, with 0 failures"])
 
     def test_full_count_includes_policy_b_pan_q8_warm_reset_before_first_lxx_and_renamed_g31(self):
-        self.assertEqual(HELPER.PACKAGE_RELEASE_COUNT, 1018)
+        self.assertEqual(HELPER.PACKAGE_RELEASE_COUNT, 1020)
         self.assertEqual(HELPER.package_cases(self.output(self.cases), HELPER.PACKAGE_RELEASE_COUNT, self.cases),
                          self.cases)
         self.assertEqual(HELPER.package_cases(self.output(self.cases).replace(
-            "0 failures", "0 failures (0 unexpected) in 1.234 (1.234) seconds"), 1018, self.cases), self.cases)
+            "0 failures", "0 failures (0 unexpected) in 1.234 (1.234) seconds"), 1020, self.cases), self.cases)
 
     def test_incomplete_nonpassing_or_stale_package_counts_still_fail_closed(self):
         exact = self.output(self.cases)
@@ -147,9 +151,9 @@ class NativePackageReleaseCountTests(unittest.TestCase):
                    self.output(self.cases + ["Unexpected/testExtra"]),
                    self.output(self.cases[:-1] + self.cases[-2:-1]),
                    self.output(self.cases[:-1] + ["Unexpected/testReplacement"])]
-        invalid += [exact.replace("Executed 1018", f"Executed {count}")
-                    for count in [982, 983, 984, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017]]
-        for case in self.cases[-30:]:
+        invalid += [exact.replace("Executed 1020", f"Executed {count}")
+                    for count in [982, 983, 984, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019]]
+        for case in self.cases[-32:]:
             invalid.append(self.output([name for name in self.cases if name != case]))
             invalid.append(self.output(["Unexpected/testReplacement" if name == case else name
                                         for name in self.cases]))
@@ -158,7 +162,7 @@ class NativePackageReleaseCountTests(unittest.TestCase):
         invalid += [exact.replace("0 failures", summary) for summary in
                     ["1 failures", "0 failures (1 unexpected)", "0 failures, 1 expected failure",
                      "0 failures, 1 skipped"]]
-        invalid.append(exact + "\nExecuted 1018 tests, with 1 failures")
+        invalid.append(exact + "\nExecuted 1020 tests, with 1 failures")
         for text in invalid:
             with self.subTest(text=text[-100:]), self.assertRaises(AssertionError):
                 HELPER.package_cases(text, HELPER.PACKAGE_RELEASE_COUNT, self.cases)

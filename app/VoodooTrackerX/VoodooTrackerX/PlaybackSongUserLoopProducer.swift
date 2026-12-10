@@ -437,6 +437,7 @@ final class PlaybackSongUserLoopProducer {
         seedNormalizedPCM()
         context.mixerSampleBuffers = sampleBuffers
         context.traversalEffectStatuses = Adapter.traversalEffectStatuses(from: visits.traversal.traversalDiagnostics)
+        let emptyCaptures = Adapter.EmptyCellCaptures()
         for (index, row) in rows.enumerated() {
             guard isCancelled?() != true else { throw Failure.cancelled }
             let rowTiming = framePlan.rowTimings[index]
@@ -451,7 +452,8 @@ final class PlaybackSongUserLoopProducer {
             context.semanticPitchBuilder.firstRelease = context.keyOffEvents.count
             let diagnostic = Adapter.appendEvents(from: row.row, source: row.source, syntheticRow: index,
                 song: song, timingConfig: config, timingPlan: framePlan, scheduledStartFrame: rowTiming.rowStartFrame,
-                nextRow: index + 1 < rows.count ? rows[index + 1].row : nextRowOverride ?? visits.nextRow, context: &context)
+                nextRow: index + 1 < rows.count ? rows[index + 1].row : nextRowOverride ?? visits.nextRow,
+                emptyCaptures: emptyCaptures, context: &context)
             Adapter.finishSemanticPitchRow(context: &context, song: song)
             if automaticEnabled {
                 Adapter.materializeInstrumentAutovibratoRow(context: &context, builder: &scratch.automatic,

@@ -110,8 +110,8 @@ bounded contracts; they do not establish full command or audible parity.
   real ED/E9/R generations share runtime/offline delivery. Both modes/rates,
   protected no-EEx controls, actual-host frames and optimized guardrails are
   qualified. G38A implements bounded local combined pending-position precedence;
-  G38B closes bounded traversal policy; #516's live continuation contract is
-  locally qualified, with native CI/maintainer acceptance required below.
+  G38B closes bounded traversal policy. The closed #516 contract covers
+  bounded live entry and explicit Loop.
 - G36 E3x is CLOSED for its [bounded post-merge tone-output contract](design/xm-final-pitch-publication.md#g36-e3x-tone-output-glissando):
   Gregory accepted the eight-WAV listening study and merged
   [PR #521](https://github.com/syncomm/voodootrackerx/pull/521). Its
@@ -130,7 +130,7 @@ bounded contracts; they do not establish full command or audible parity.
   accidental FT2 inheritance. G38A precedence, long-pattern behavior and finite
   guards remain; non-BCD/extended-break and one-pass restart scope is explicit in
   [effect support](xm-effect-support.md#bounded-g38b-pattern-local-loop-and-traversal-policy).
-  Bounded G37 cold live entry is locally qualified under #516; native CI/maintainer acceptance remains required below.
+  Bounded G37 cold live entry is covered by the closed #516 contract below.
 - G21 offline E9/Rxy outgoing-source retirement is CLOSED for its bounded
   post-merge delivery contract: runtime and offline share native 5 ms retirement
   of the exact outgoing generation, including overlapping tails and source/window
@@ -140,37 +140,16 @@ bounded contracts; they do not establish full command or audible parity.
   BOUNDED-NUMERICAL-DIFFERENCE from runtime-slot Float32 summation order, accepting
   at most one PCM16 LSB for that comparison only. Broader whole-runtime and
   mode/rate qualification remains OPEN; no frame/state/Float32 tolerance is introduced.
-- The bounded [#516 live-entry and explicit user-Loop contract](design/user-pattern-loop-continuation.md)
-  is CLOSED on this PR branch, with implementation and local suite qualification
-  complete. The mixed resource profile is provisionally authorized for PR/native
-  CI only. Acceptance requires green final submitted-head native arm64
-  ASan/Release CI (Codex) and Gregory's Loop-on review/merge. Normal Play/seek prepare the chosen cold
-  origin; explicit Loop carries actual executed state and source births
-  through one active and at most one successor batch. Compatible live edits enter
-  at an acknowledged natural boundary. Original full-plan/offline numeric IDs,
-  source births and full-plan planning gates remain protected. Gregory owns final composition,
-  listening and merge acceptance; this does not close the issue or release gates.
-- PR #552 also requires unchanged Stop→Play, end-to-middle navigation, editable
-  navigation/real-edit and explicit-Loop responsiveness qualification in ordinary
-  Debug and optimized Release. The [cold-start contract](design/ordinary-cold-start-continuation.md)
-  prepares finite ordinary batches off Main and uses approved version 2 scoped
-  diagnostic IDs while preserving full-plan/offline IDs. The bounded repair is
-  CLOSED on the PR branch after local control and ordinary Debug/Release workflow
-  qualification, including actual C-host output and Main dispatch observations.
-  Acceptance still requires final submitted-head normal/native CI (Codex) and
-  Gregory's physical composition/listening review and merge. SONG TIME restoration
-  requires a useful finite total after Open and timing edits, independently of
-  Play/full planning, with ordinary Debug/Release responsiveness and honest unknown
-  handling for cyclic, malformed or guarded content. Existing
-  planning and broader release gates remain unchanged.
-- Ordinary authored Bxx continuation is **CLOSED on the PR branch** for valid
-  position returns with user Loop off, cumulative Hxy/H00 state, bounded native
-  ownership and explicit transport cancellation. Finite analysis/export guards,
-  unknown cyclic SONG TIME and exact finite end/tail/cache behavior stay separate.
-  The [ordinary playback contract](design/ordinary-cold-start-continuation.md)
-  owns the scope. Acceptance requires submitted-head native/normal CI (Codex) and
-  Gregory's listening review/merge; #566 and strict global idle/cold qualification
-  remain separate.
+- The [#516 live-entry and explicit user-Loop contract](design/user-pattern-loop-continuation.md)
+  is CLOSED. [PR #552](https://github.com/syncomm/voodootrackerx/pull/552) prepares
+  a changed ordinary origin off Main through the two-slot channel. Compatible
+  completed full plans remain reusable. Explicit Loop carries source births and
+  accepts compatible edits at an acknowledged boundary. Ordinary batches use
+  version 2 scoped IDs. Full-plan/offline IDs retain their original meaning.
+- With user Loop off, valid authored Bxx returns preserve cumulative state across
+  bounded batches. Finite analysis and SONG TIME keep their guards. Duration after
+  Open or a timing edit uses the independent timing worker. See the merged
+  [ordinary playback contract](design/ordinary-cold-start-continuation.md).
 - The same bounded contract uses the native C head for normal/Loop live position,
   Stop/Pause capture and resume context. End timers wait for the actual mapped
   song/tail deadline. UI polling is not a second musical clock; AUv3 remains
@@ -198,15 +177,11 @@ bounded contracts; they do not establish full command or audible parity.
   unavailable historical EE2 input provenance and integrated cross-family qualification, owned by Gregory
   with Codex execution under a separate contract. Bounded integrated G41 is CLOSED.
   The bounded [post-song tail repair](design/xm-reset-output-ramp.md#finite-post-song-envelope-targets)
-  is CLOSED for its bounded implementation/local musical contract with Gregory's
-  listening acceptance. Registered performance remains **FAIL / scoped integration
-  exception** for this exact repair's one PR only; submitted-head ordinary/native
-  admission and Gregory's review/merge remain mandatory. The
-  [measured exception and unchanged limits](design/xm-reset-output-ramp.md#c14-integration-only-performance-exception)
-  grant no later-PR or release waiver.
-  Next after merge is concentrated planning/performance/whole-app resource work
-  on integrated main, including the remaining #516 resource backlog. It must
-  restore all three unchanged performance gates on the final release candidate.
+  is CLOSED through merged #574. Its [one-PR performance exception](design/xm-reset-output-ramp.md#c14-integration-only-performance-exception)
+  expired at merge. The bounded B9 empty-cell storage contract is CLOSED on this
+  branch. Full-plan events and diagnostic values retain their identity. The 972 ms sentinel
+  planning, 1,000 ms first Play API and 2,333 ms heavy planning p50 gates apply
+  on this PR and again on the exact integrated release candidate.
   Remaining hardening, composition readiness and the comprehensive cross-family
   audit/integrated release qualification follow. The separate exact-scope
   one-LSB study residual requires bounded canonical arithmetic/order and real-time
@@ -243,7 +218,7 @@ G32 composition and the event-assembly stack boundary; canonical Debug host
 controls, native arm64 CI, all 608 accepted protected pairs and original matched
 performance gates pass. See the
 [G39 acceptance ledger and exclusions](ft2-xm-closure-matrix.md#g39-phase-consumption-and-remaining-range).
-No backend freeze is claimed; bounded G37 live entry is locally qualified, with #516 submitted-head native CI and maintainer acceptance still required.
+Backend freeze remains on hold. The bounded G37 live-entry contract shipped through #552.
 
 The bounded opt-in FT2 static pan law (G40) is **CLOSED** through merged
 [PR #533](https://github.com/syncomm/voodootrackerx/pull/533),
@@ -261,16 +236,12 @@ is **CLOSED** after focused existing regressions and independent conformance
 probes, without production changes or another corpus census. Ordinary exact-head
 CI including ROWSTACK1, the existing native scope policy and Gregory's review/merge
 govern this documentation submission. Unavailable historical controls remain
-NOT RERUN. Post-song tails/runtime-offline parity come next; Gregory retains
-final cross-family discovery and release acceptance. No release/freeze is earned.
-The bounded [#516 contract](design/user-pattern-loop-continuation.md) implements
-cold live entry and explicit user Loop after G41. Local qualification is complete;
-submitted-head native CI and the Stop→Play regression qualification above (Codex),
-then Gregory's composition/Loop-on review and merge, remain required.
-Broader low-end-memory qualification and the planning/performance/memory/CI and cross-family pre-freeze audits,
-callback real-time safety, separate post-song host/offline tail decision,
-Speed/BPM/labels UI work and final release gates retain their owners and sequence.
-Those broader obligations remain OPEN.
+NOT RERUN. Gregory retains final cross-family discovery and release acceptance.
+The bounded post-song host/offline tail decision shipped through #574. Physical
+8 GiB desktop qualification is UNTESTED. Proposed ADR 015 retains that future
+scalability study separately from the v0.5 release gates.
+The registered planning gates, callback real-time safety, live timing and labels,
+and cross-family pre-freeze qualification retain their existing owners.
 
 Ordinary optimized Xcode Release test-bundle instrumentation remains a separate
 future build/test policy question: current fault-injection coverage intentionally
@@ -298,9 +269,6 @@ and final integrated gate. Semantic/output closure precedes callback hardening;
 both precede the freeze and later product phases. Effects, DSP, host, real-time
 safety, and editor contracts remain separate PRs.
 
-[#516](https://github.com/syncomm/voodootrackerx/issues/516) remains open for
-Codex's required green final submitted-head native CI and Gregory's Loop-on
-hands-on acceptance and merge of its locally qualified bounded contract.
 The cross-family planning/performance/memory audit still owns wider resource
 work, including high variable process RSS and Q2 copied-payload pressure.
 Measured reusable VM pages do not resolve that separate residual. Phase 2/v0.5

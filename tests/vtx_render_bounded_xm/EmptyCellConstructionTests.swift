@@ -68,6 +68,36 @@ final class EmptyCellConstructionTests: XCTestCase {
         XCTAssertTrue(context.deferredCellFields.isEmpty)
     }
 
+    func testIgnoredCellStoragePreservesMixedDetailsAndIndependentCopies() {
+        let origin = PlaybackPosition(orderIndex: 3, patternIndex: 2, rowIndex: 1)
+        let column = PlaybackSongVolumeColumnDecoder.decode(0)
+        let expected = Adapter.ignoredCell(source: origin, channelIndex: 7, cell: empty,
+            reason: .emptyNote, volumeColumn: column, hasIgnoredVolumeColumn: false, hasIgnoredEffect: false)
+        let refused = Adapter.ignoredCell(source: origin, channelIndex: 2,
+            cell: .init(note: 49, instrument: 3, volumeColumn: 0, effectType: 0, effectParam: 0),
+            reason: .noSelectedSampleForNote, sampleMapKeymapPresent: true, mappedSampleIndex: 12,
+            volumeColumn: column, hasIgnoredVolumeColumn: false, hasIgnoredEffect: false)
+
+        var cells = PlaybackSongIgnoredCells()
+        cells.appendEmpty(source: origin, channel: 7)
+        cells.append(refused)
+        let original = cells
+        cells.appendEmpty(source: origin, channel: 7)
+        var dense: PlaybackSongIgnoredCells = [refused, refused]
+        let prefix = dense
+        dense.appendEmpty(source: origin, channel: 7)
+        dense.append(refused)
+        XCTAssertEqual(Array(dense), [refused, refused, expected, refused])
+        XCTAssertEqual(Array(prefix), [refused, refused])
+        XCTAssertEqual(MemoryLayout<PlaybackSongIgnoredCells>.stride, MemoryLayout<[PlaybackSongSyntheticIgnoredCell]>.stride)
+        XCTAssertEqual(Array(cells), [expected, refused, expected])
+        XCTAssertEqual(cells.detailCount, 1)
+        XCTAssertEqual(original, [expected, refused])
+        XCTAssertEqual(cells[1...].map(\.mappedSampleIndex), [12, nil])
+        XCTAssertEqual(Mirror(reflecting: cells).children.compactMap { $0.value as? PlaybackSongSyntheticIgnoredCell },
+            Array(cells))
+    }
+
     func testEveryNonzeroFieldRetainsFullDispatchIncludingArpeggioParameter() {
         let cells = [
             empty,
@@ -115,16 +145,41 @@ final class EmptyCellConstructionTests: XCTestCase {
         XCTAssertEqual(context.eventCoverage.summary.totalCellsVisited, 8192)
     }
 
+    func testEmptyRunsShareOnlyUnchangedChannelControlsAcrossWritersAndVaryingRowWidths() {
+        let note = PlaybackCell(note: 49, instrument: 1, volumeColumn: 0, effectType: 10, effectParam: 2)
+        let global = PlaybackCell(note: 0, instrument: 0, volumeColumn: 0, effectType: 16, effectParam: 24)
+        let module = song(patterns: [0: [
+            [empty, empty], [note, empty], [empty, empty], [empty], [empty, empty],
+            [empty, global], [note, empty], [empty, empty]
+        ]])
+        let rows = Adapter.adapt(module, orderIndex: 0, sampleRate: 48000).xmChannelRows
+        // The independent single-row entry has no cross-call state-sharing cache.
+        XCTAssertEqual(rows, inspect(module).xmChannelRows)
+        let first = rows.filter { $0.channelIndex == 0 }
+        let second = rows.filter { $0.channelIndex == 1 }
+        XCTAssertNotEqual(first[0].controls, first[2].controls)
+        XCTAssertNotEqual(first[1].controls.baseChannelVolume, first[2].controls.baseChannelVolume)
+        XCTAssertTrue(first[2].controlSnapshot === first[5].controlSnapshot)
+        XCTAssertFalse(first[5].controlSnapshot === first[7].controlSnapshot)
+        XCTAssertTrue(second[0].controlSnapshot === second[3].controlSnapshot)
+        XCTAssertFalse(second[3].controlSnapshot === second[5].controlSnapshot)
+        XCTAssertTrue(second[5].controlSnapshot === second[6].controlSnapshot)
+        XCTAssertEqual(Set(rows.map(ObjectIdentifier.init)).count, rows.count)
+        XCTAssertEqual(Set(rows.map { ObjectIdentifier($0.controlSnapshot) }).count, 8)
+    }
+
     func testConstructionProfileKeepsNumericBypassAndDispatchCounts() throws {
         let sink = ProfileSink()
         let recorder = AdapterPlanProfileRecorder(isEnabled: true, sink: sink)
         let session = try XCTUnwrap(recorder.beginLifecycle("test"))
         let parameterOnly = PlaybackCell(note: 0, instrument: 0, volumeColumn: 0, effectType: 0, effectParam: 1)
-        _ = Adapter.adapt(song(patterns: [0: [[empty, parameterOnly]]]), orderIndex: 0, sampleRate: 48000,
+        _ = Adapter.adapt(song(patterns: [0: [[empty, parameterOnly], [empty, empty], [empty, empty]]]), orderIndex: 0, sampleRate: 48000,
             profileSession: session)
         let line = try XCTUnwrap(sink.lines.first { $0.contains("phase=event_generation ") })
-        XCTAssertTrue(line.contains("empty_cell_bypass_count=1"))
+        XCTAssertTrue(line.contains("empty_cell_bypass_count=5"))
         XCTAssertTrue(line.contains("full_cell_dispatch_count=1"))
+        XCTAssertTrue(line.contains("row_control_owner_count=3"))
+        XCTAssertTrue(line.contains("row_control_value_stride=\(MemoryLayout<Adapter.ChannelState>.stride)"))
         XCTAssertFalse(line.contains("redacted"))
     }
 

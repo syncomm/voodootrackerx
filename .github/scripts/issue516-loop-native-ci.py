@@ -558,12 +558,18 @@ def app_case_attribution_text(text, result):
             'Xcode footer result-bundle mismatch')
     left, right = text[:footer.start()], text[footer.end():]
     left_line, right_line = left.rsplit('\n', 1)[-1], right.split('\n', 1)[0]
-    # Xcode can split the class identifier too. These are fragments only;
-    # the joined row below must still name one exact expected selector/PID.
-    prefix = re.fullmatch(r"Test case '[\w.]*", left_line)
-    suffix = re.fullmatch(r"[\w.]*\(\)' passed on '[^'\n]*\([1-9][0-9]*\)' \([0-9]+(?:\.[0-9]+)? seconds\)", right_line)
-    if prefix is None and suffix is None:
-        return text, []  # An ordinary standalone footer does not alter attribution.
+    if left_line.endswith("()' passed ") or right_line.startswith("on '"):
+        # At this split the runner fragment contains no selector of its own.
+        # Require one possible pair in stdout, including a complete final line.
+        prefix = re.fullmatch(r"Test case '\w+\.test\w+\(\)' passed ", left_line)
+        suffix = re.fullmatch(r"on 'My Mac - xctest \([1-9][0-9]*\)' \([0-9]+(?:\.[0-9]+)? seconds\)", right_line)
+        require(text.count("()' passed \n") == 1 and len(re.findall(r"^on '", text, re.MULTILINE)) == 1
+                and text.endswith('\n'), 'ambiguous or truncated Xcode runner attribution')
+    else:
+        prefix = re.fullmatch(r"Test case '[\w.]*", left_line)
+        suffix = re.fullmatch(r"[\w.]*\(\)' passed on '[^'\n]*\([1-9][0-9]*\)' \([0-9]+(?:\.[0-9]+)? seconds\)", right_line)
+        if prefix is None and suffix is None:
+            return text, []  # An ordinary standalone footer does not alter attribution.
     require(prefix is not None and suffix is not None, 'ambiguous interrupted Xcode case row')
     joined = app_case_pid_mapping(left_line + right_line)
     require(len(joined) == 1, 'interrupted Xcode row is not one exact expected case')

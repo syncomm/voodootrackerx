@@ -284,6 +284,20 @@ class NativeRuntimeProofTests(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 self.assertFalse(self.verdict(logs=logs)["proven"])
 
+    def test_footer_join_cannot_substitute_an_unobserved_runner_pid(self):
+        result = Path("/private/tmp/vtx-native-case-control/asan.xcresult")
+        footer = "\nTest session results, code coverage, and logs:\n\t%s\n\n** TEST SUCCEEDED **\n\n" % result
+        case = self.expected[0].replace("/", ".")
+        for pid, reason in [(123, "all-executed-case-pids-correlated"), (456, "missing-live-process-identity")]:
+            with self.subTest(pid=pid):
+                raw = f"Test case '{case}()' passed {footer}on 'My Mac - xctest ({pid})' (0.005 seconds)\n"
+                derived, _ = HELPER.app_case_attribution_text(raw, result)
+                mapping = HELPER.app_case_pid_mapping(derived) + self.mapping[1:]
+                self.assertEqual(mapping[0], (self.expected[0], pid))
+                verdict = self.verdict(mapping=mapping)
+                self.assertEqual(verdict["proven"], pid == 123)
+                self.assertEqual(verdict["reason"], reason)
+
 
 class PackageASanCompilerModeTests(unittest.TestCase):
     clang = "/toolchain/bin/clang -O0 -fsanitize=address -c MixerCore.c\n"
@@ -356,6 +370,46 @@ class NativeCaseAttributionTests(unittest.TestCase):
                 derived, removed = HELPER.app_case_attribution_text(raw, self.result)
                 self.assertEqual(derived, raw)
                 self.assertEqual(removed, [])
+
+    def test_success_footer_between_passed_and_runner_preserves_named_pid_and_footer_digest(self):
+        selector = "PlaybackEngineTests/testProductionPreparationSupersessionsRetireRejectedGraphsBeforeNewestConstructor"
+        prefix = "Test case '%s()' passed " % selector.replace("/", ".")
+        suffix = "on 'My Mac - xctest (123)' (0.005 seconds)\n"
+        raw = self.row + prefix + self.footer + suffix
+        self.assertEqual(HELPER.app_case_pid_mapping(raw), [(self.selector, 123)])
+        derived, removed = HELPER.app_case_attribution_text(raw, self.result)
+        self.assertEqual(derived, self.row + prefix + suffix)
+        self.assertEqual(HELPER.app_case_pid_mapping(derived), [(self.selector, 123), (selector, 123)])
+        self.assertEqual(removed, [{"SHA256": HELPER.hashlib.sha256(self.footer.encode()).hexdigest(),
+                                    "byteCount": len(self.footer.encode())}])
+
+    def test_passed_runner_split_requires_unique_complete_adjacent_fragments(self):
+        prefix, suffix = self.row.split("passed ", 1)
+        prefix += "passed "
+        split = prefix + self.footer + suffix
+        cases = {
+            "missing PID": split.replace(" (123)", ""),
+            "zero PID": split.replace("(123)", "(0)"),
+            "two PIDs in runner label": split.replace("(123)", "(456) (123)"),
+            "competing PID fragment": split + suffix.replace("123", "456"),
+            "competing case fragment": prefix.replace("Tests.", "OtherTests.") + "\n" + split,
+            "same case already complete": self.row + split,
+            "same case later with another PID": split + self.row.replace("123", "456"),
+            "missing case": self.footer + suffix,
+            "missing runner": prefix + self.footer,
+            "truncated duration": split.removesuffix(" seconds)\n"),
+            "unterminated runner line": split.rstrip("\n"),
+            "competing case truncated at EOF": split + prefix,
+            "unrelated line before footer": prefix + "\nunrelated output" + self.footer + suffix,
+            "unrelated line after footer": prefix + self.footer + "unrelated output\n" + suffix,
+            "unrelated text in runner line": split.rstrip("\n") + " extra output\n",
+            "foreign selector": split.replace("EarlyCutoverTests.", "OtherTests."),
+            "wrong result bundle": split.replace("asan.xcresult", "foreign.xcresult"),
+            "duplicate footer": prefix + self.footer + self.footer + suffix,
+        }
+        for label, raw in cases.items():
+            with self.subTest(label=label), self.assertRaises(AssertionError):
+                HELPER.app_case_attribution_text(raw, self.result)
 
     def test_footer_at_every_class_and_method_identifier_split_preserves_exact_attribution(self):
         for split in range(len("Test case '"), self.row.index("()'") + 1):

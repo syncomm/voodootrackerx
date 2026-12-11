@@ -47,22 +47,43 @@ struct PlaybackXMRowCaptureStorage: Equatable {
 
 /// One immutable, value-captured snapshot shared by row grouping and history views.
 /// Channel controls survive source absence; no cursor or PCM is stored here.
-final class PlaybackXMChannelRow: Equatable, Sendable {
+final class PlaybackXMChannelRow: Equatable, Sendable, CustomReflectable {
+    final class ControlSnapshot: Sendable {
+        let value: PlaybackSongSyntheticAdapter.ChannelState
+        init(_ value: PlaybackSongSyntheticAdapter.ChannelState) { self.value = value }
+    }
+
     let source: PlaybackPosition
     let channelIndex: Int
     let syntheticRow: Int
     let scheduledFrame: Int
-    let controls: PlaybackSongSyntheticAdapter.ChannelState
+    let controlSnapshot: ControlSnapshot
+    var controls: PlaybackSongSyntheticAdapter.ChannelState {
+        _read { yield controlSnapshot.value }
+    }
     let instrumentOnlyReset: MixerPlaybackStateChange?
 
+    convenience init(source: PlaybackPosition, channelIndex: Int, syntheticRow: Int, scheduledFrame: Int,
+                     controls: PlaybackSongSyntheticAdapter.ChannelState, instrumentOnlyReset: MixerPlaybackStateChange?) {
+        self.init(source: source, channelIndex: channelIndex, syntheticRow: syntheticRow, scheduledFrame: scheduledFrame,
+                  controlSnapshot: ControlSnapshot(controls), instrumentOnlyReset: instrumentOnlyReset)
+    }
+
     init(source: PlaybackPosition, channelIndex: Int, syntheticRow: Int, scheduledFrame: Int,
-         controls: PlaybackSongSyntheticAdapter.ChannelState, instrumentOnlyReset: MixerPlaybackStateChange?) {
+         controlSnapshot: ControlSnapshot, instrumentOnlyReset: MixerPlaybackStateChange?) {
         self.source = source
         self.channelIndex = channelIndex
         self.syntheticRow = syntheticRow
         self.scheduledFrame = scheduledFrame
-        self.controls = controls
+        self.controlSnapshot = controlSnapshot
         self.instrumentOnlyReset = instrumentOnlyReset
+    }
+
+    // Full-plan inspection exposes the original value fields independent of sharing.
+    var customMirror: Mirror {
+        Mirror(self, children: ["source": source, "channelIndex": channelIndex,
+            "syntheticRow": syntheticRow, "scheduledFrame": scheduledFrame, "controls": controls,
+            "instrumentOnlyReset": instrumentOnlyReset as Any], displayStyle: .class)
     }
 
     static func == (lhs: PlaybackXMChannelRow, rhs: PlaybackXMChannelRow) -> Bool {

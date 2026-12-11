@@ -9,24 +9,34 @@ the retained weekly/manual hosted runs. Retired R1 remains inactive.
 
 ## Scope and approval
 
-Use the unchanged `.github/scripts/native-workload-policy.py` classifier for the
-complete PR scope. Only its verified `README.md` / canonical `docs/**/*.md`
-Markdown-only result can avoid full native qualification. Retain its head/base,
-complete paginated file list, immutable comparison and decision receipt. Renames
-check both paths; deletes retain their path. Missing or uncertain evidence means
-full qualification. CI policy, workflow, test and tool changes require their own
-reviewed full admission. There are no broader risk-based exemptions.
+Use `.github/scripts/native-workload-policy.py` for the complete PR scope.
+Retain the head/base, complete paginated file list, immutable comparison and
+decision receipt. Renames check both paths. Deletes retain their path. The
+verified Markdown-only result and the narrowly reviewed
+[decoder correction](design/native-ci-workload-recommendation.md#evidence-decoder-review)
+are the two reduced scopes. A candidate decoder path match still returns
+`NATIVE_REQUIRED`. Missing or uncertain evidence requires full qualification.
 
-Before execution, the maintainer approves a concrete immutable request containing:
+The maintainer approves one immutable campaign packet before preparation. The
+approval identifies the exact packet SHA-256 and covers both phases under the
+same deadline. Bind all of the following.
 
 - Same-repository PR identity, exact head SHA/tree, base SHA, actual merge base,
-  synthetic integration SHA/tree and valid ordinary-CI result.
+  synthetic integration SHA/tree and successful ordinary CI and ROWSTACK1.
+  If the event checkout and live integration differ, include both exact
+  identities, matching trees and ordered parents, and explicit review of their
+  equivalence in the packet.
 - Qualified source: the head only when its tree equals the integration tree;
   otherwise qualify the actual integration or stop for integration review.
 - Independently pinned external executor/verifier, helper, exact named rosters,
   environment, supported SwiftPM adapter and both XCTest runner aliases.
 - Privately supplied verified-host SSH identity, existing trusted shared login,
-  approved persistent ledger identity/path, fresh nonce and output locations.
+  approved persistent ledger and checkpoint, one execution authority, two
+  fresh phase nonces and output locations.
+- The qualification scope receipt, exact named roster deltas and their basis,
+  absolute deadline and measured allowance for preparation, execution, evidence
+  return, independent replay and sealing. Set a minimum remaining time for each
+  phase and stop before starting a phase that cannot finish in that time.
 
 Keep private operational inputs and artifacts outside Git and hosted CI. The
 approved external tooling supplies execution and replay; this runbook does not
@@ -45,18 +55,19 @@ install a runner, daemon, signing service, account or network configuration.
 3. Use the approved durable ledger outside worktrees and exclusive single-use
    admission. Verify a clear lease and exact owned-process quiescence. Missing
    state, duplicate nonce, unknown ownership and interrupted execution fail closed;
-   no automatic recreation, lease stealing or retry. Preserve any recorded history
-   discontinuity. Preparation and execution share the original 5,400-second
-   ceiling, including transfer. Use separate fresh preparation and native nonces
-   under that same deadline. Approve discovered rosters before running methods.
+   no automatic recreation, lease stealing or retry. Preserve any recorded
+   history discontinuity. The 5,400-second ceiling covers transfers, independent
+   replay and sealing. The independent controller verifies the first preparation
+   return, including source, actual discovery images and zero executed methods.
+   Exact roster agreement advances the approved campaign to execution. Changed
+   bindings, any roster difference or unavailable proof stops it.
 4. Execute all required gates below. Preserve exact source maps before/after,
    compiler/response/object/image bindings, actual process identity, ASan options,
    initializer and Loop proofs, commands, timings, raw results and shutdown state.
-5. Pin the first intact evidence return and manifest, including red/partial
-   results. Replay with the independently preapproved verifier in a separate
-   controller process. Do not repair parsers/pins after the run or replace failed
-   evidence with a later attempt. Record human disposition; publish no synthetic
-   GitHub success and introduce no automatic hosted fallback, retry or dispatch.
+5. Pin the first intact return and manifest, including red or partial results.
+   Replay in a separate controller process with the preapproved verifier and seal
+   on both hosts within the deadline. Preserve the original tools, pins, results
+   and adverse dispositions. Publish no synthetic success or fallback run.
 
 | Required gate | Current baseline |
 | --- | --- |
@@ -79,9 +90,39 @@ New or unexplained failure families require explicit regression disposition.
 Never retry until green. The existing incident-specific manual admission rule
 applies until the policy cutover; historical failed artifacts remain evidence.
 
-Human approval, musical acceptance where applicable, and maintainer review/merge
-remain required. Ordinary physical runs do not satisfy strict global idle/cold
-qualification or VTX-D1-001. #566 remains OPEN; backend freeze and v0.5 remain HOLD.
+Musical acceptance where applicable and maintainer review/merge remain required.
+Strict global idle/cold and VTX-D1-001 retain their own gates. #566 remains OPEN.
+Backend freeze and v0.5 remain HOLD.
+
+## Controller phase binding
+
+Independently review and pin a copy of
+`.github/scripts/native-campaign-approval.py` outside the candidate checkout.
+Use it from the approved controller before handing each request to the existing
+executor. It emits the existing request and its digest. Execution, exclusive
+nonce admission, first-return pinning, replay and terminal sealing stay with
+the established tools.
+
+- The private `campaign` JSON uses schema 1 and scope `full-physical`. Supply the
+  exact existing `prepare_request`, the `native` nonce, evidence and rosters
+  destinations, `expected_named_rosters` for all six groups, and
+  `minimum_remaining_seconds` for `prepare` and `native`. Its `proofs` bind the
+  reviewed classification, hosted evidence, checkpoint, controller pins and
+  roster delta digests and the single execution authority. Bind the checkpoint's
+  `consumed_nonces` and held or retired `unavailable_nonces`.
+- Supply `live` from fresh independent source, tool, physical profile and
+  ledger checks, including the request fields listed in `LIVE_FIELDS`, verified
+  proofs, ordinary and ROWSTACK1 verdicts, exact consumed nonces, clear lease and
+  owned process quiescence. Repeat these checks at the native transition.
+- For `native`, supply `--preparation` with the controller-verified
+  `first_return`, discovery `review`, exact `discovered_named_rosters` and
+  existing native `rosters` input. Bind the durable preparation manifest in
+  `live`. Verify the source, raw discovery evidence and roster artifact with
+  the existing tools before passing them to the binder.
+
+Run `python3 -I -B native-campaign-approval.py PHASE CAMPAIGN APPROVED_SHA256 LIVE`
+with the phase-specific proof and the maintainer's approved packet digest.
+Retain the packet, proofs and per-request pins in private custody.
 
 ## Policy-change bootstrap and cutover
 

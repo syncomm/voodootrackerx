@@ -168,8 +168,10 @@ bounded contracts; they do not establish full command or audible parity.
 
 - Bounded pure/decorated note97+EDx release and ordinary retained scalar publication
   are CLOSED. [Manual physical native admission](native-qualification.md) is the
-  primary full native PR gate, with ordinary hosted CI and the strict Markdown-only
-  exception preserved; hosted native retains weekly and explicit-SHA manual runs.
+  primary full native PR gate, with one campaign approval and verified discovery.
+  Ordinary hosted CI, ROWSTACK1, the strict Markdown exception and the reviewed
+  decoder scope follow the [workload policy](design/native-ci-workload-recommendation.md).
+  Hosted native retains weekly and explicit-SHA manual runs.
   Existing submitted-head native requirements use this gate; other release gates
   remain separate.
   Masked-zero Kxx Policy A and [F00 safe timing](xm-effect-support.md#intentional-f00-safe-zero-speed-policy)

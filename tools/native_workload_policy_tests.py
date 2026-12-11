@@ -111,6 +111,34 @@ class ClassificationTests(unittest.TestCase):
             self.assertTrue(self.classify([file("docs/live-page.md")], pinned=pinned)["required"])
         self.assertTrue(self.classify([file(f"docs/{i}.md") for i in range(301)])["required"])
 
+    def test_decoder_paths_only_trigger_review_after_verified_immutable_scope(self):
+        helper = file(".github/scripts/issue516-loop-native-ci.py")
+        tests = file("tools/issue516_native_ci_tests.py")
+        notes = file("docs/native-qualification.md")
+        for rows in ([helper, tests], [helper, tests, notes]):
+            result = self.classify(rows)
+            self.assertTrue(result["required"])
+            self.assertEqual(result["status"], "NATIVE_REQUIRED")
+            self.assertTrue(result["immutable_diff_verified"])
+            self.assertEqual(result["reason"], "decoder-paths-require-independent-review")
+        for rows in (
+            [helper], [tests, notes], [helper, tests, file("docs/other.md")],
+            [helper, tests, file(".github/workflows/basic-checks.yml")],
+            [helper, tests, file(".github/scripts/native-workload-policy.py")],
+            [helper, tests, file("app/VoodooTrackerX/Source.swift")],
+            [helper, tests, file("tests/reference-xm/fixture.xm")],
+            [helper, {**tests, "status": "added"}],
+            [helper, file(tests["filename"], "renamed", "tools/old_tests.py")],
+        ):
+            with self.subTest(rows=rows):
+                result = self.classify(rows)
+                self.assertTrue(result["required"])
+                self.assertNotEqual(result["reason"], "decoder-paths-require-independent-review")
+        for options in ({"pinned": {"files": [helper]}}, {"count": 3}):
+            result = self.classify([helper, tests], **options)
+            self.assertTrue(result["required"])
+            self.assertFalse(result["immutable_diff_verified"])
+
     def test_cli_writes_truthful_decision_output_report_and_summary(self):
         with tempfile.TemporaryDirectory(prefix="vtx-policy-cli-", dir="/private/tmp") as directory:
             root = Path(directory)

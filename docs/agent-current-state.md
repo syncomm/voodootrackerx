@@ -22,8 +22,10 @@ host.
 ## Qualification policy
 
 Full native PR qualification uses the [manual physical admission gate](native-qualification.md),
-with the unchanged strict Markdown-only scope exception. Ordinary hosted PR
-checks and ROWSTACK1 remain required. Weekly and explicit-SHA hosted native runs
+with one preapproved campaign and an exact zero-method discovery transition.
+The strict Markdown scope and narrowly reviewed evidence decoder class are
+defined by the [workload policy](design/native-ci-workload-recommendation.md).
+Ordinary hosted PR checks and ROWSTACK1 remain required. Weekly and explicit-SHA hosted native runs
 remain full workloads; automatic hosted native PR dispatch is retired. Manual
 admission is maintainer-enforced, not a GitHub required status. Existing bounded
 contracts' native qualification requirements use this gate. #566, strict global

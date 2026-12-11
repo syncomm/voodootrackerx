@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require full native qualification unless a complete PR changes only allowed prose."""
+"""Classify complete PRs for manual qualification scope review."""
 
 import json
 import os
@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 from urllib.request import Request, urlopen
+
+DECODER_FILES = {".github/scripts/issue516-loop-native-ci.py", "tools/issue516_native_ci_tests.py"}
+DECODER_NOTES = {"docs/native-qualification.md", "docs/design/native-ci-workload-recommendation.md"}
 
 
 def api_get(route):
@@ -82,9 +85,12 @@ def classify(event_name, event, head, fetch=api_get):
                 raise ValueError("unexpected rename origin")
             files.append(item)
         result.update(files_complete=True, changed_files=files, reason="outside-documentation-allowlist")
-        if all(documentation(path) for path in paths):
-            # A live PR can move away and back between API reads. Bind any skip
-            # to an immutable comparison too; truncation or a different base diff is full.
+        markdown_only = all(documentation(path) for path in paths)
+        decoder_candidate = (DECODER_FILES <= names <= DECODER_FILES | DECODER_NOTES
+                             and all(row["status"] == "modified" for row in files))
+        if markdown_only or decoder_candidate:
+            # Bind reduced-scope review to an immutable comparison, including
+            # when the live head moves away and back between API reads.
             if count > 300:
                 raise ValueError("immutable comparison file limit")
             pinned = fetch(f"compare/{before[1]}...{head}")
@@ -97,8 +103,11 @@ def classify(event_name, event, head, fetch=api_get):
                             for row in pinned["files"]]
             if sorted(pinned_files, key=lambda row: row["filename"]) != sorted(files, key=lambda row: row["filename"]):
                 raise ValueError("live and immutable files disagree")
-            result.update(required=False, status="NATIVE_NOT_REQUIRED", reason="verified-markdown-only",
-                          immutable_diff_verified=True)
+            result["immutable_diff_verified"] = True
+            if markdown_only:
+                result.update(required=False, status="NATIVE_NOT_REQUIRED", reason="verified-markdown-only")
+            else:
+                result["reason"] = "decoder-paths-require-independent-review"
     except (KeyError, ValueError, TypeError, OSError) as error:
         result.update(reason="change-list-unavailable", error_type=type(error).__name__)
     return result

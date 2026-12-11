@@ -10,8 +10,9 @@ protection or ruleset is changed.
 
 | Change or event | Native workload |
 | --- | --- |
-| PR with only `README.md` or canonical `docs/**/*.md` paths | Manual full native may be omitted only after `NATIVE_NOT_REQUIRED` from the unchanged strict classifier. No native tests are claimed. |
-| App, core/parser/mixer, tests/fixtures, packages, `.github`, classifier/tests, scripts, tooling, artwork, configuration or any other path | Full qualification. Markdown outside the explicit allowlist also requires full qualification. |
+| PR with only `README.md` or canonical `docs/**/*.md` paths | Manual full native may be omitted only after `NATIVE_NOT_REQUIRED` from the strict Markdown rule. Record native tests as unrun. |
+| Independently reviewed evidence decoder correction | Apply the exact scope and proof requirements below. The classifier's path match alone retains full qualification. |
+| App, core/parser/mixer, product tests/fixtures, packages, workflows, classifier/tests, admission tools, artwork, configuration or any other path | Full qualification outside the two bounded scopes above. Markdown outside the explicit allowlist also requires full qualification. |
 | Mixed changes or rename crossing the allowlist | Full qualification; both old and new names are checked. Deletes retain their original path. |
 | Missing, partial, duplicate, malformed, raced or unavailable change-list data | Full physical qualification; uncertainty grants no exemption or passing status. |
 | Weekly Monday 07:23 UTC schedule | Full qualification of the event's exact default-branch SHA, regardless of changed paths. |
@@ -25,6 +26,32 @@ full qualification. Before skipping, the file records must also match an immutab
 base/head comparison, closing a live-head-away-and-back race. Its 300-file or
 commit-list truncation limits require full qualification. Unknowns never expand
 the allowlist. JSON records event, source SHA, reason, completeness, count and paths.
+
+## Evidence decoder review
+
+The candidate must modify both `.github/scripts/issue516-loop-native-ci.py`
+and `tools/issue516_native_ci_tests.py`. The only optional edits are focused
+decoder notes in `docs/native-qualification.md` and
+`docs/design/native-ci-workload-recommendation.md`. Require a complete,
+immutable diff of regular-file modifications. Review the exact integration
+diff and pins independently. The executable change is limited to interpreting
+already emitted Xcode result text inside `app_case_attribution_text`. Tests
+must cover that decoding. Assertions on case identity, result, count, actual
+runner, ASan evidence, source, custody, and all execution and admission
+predicates retain their meaning. Policy edits in either documentation path
+require full qualification.
+
+A decoder correction requires green ordinary hosted and ROWSTACK1 evidence,
+the full applicable Python suite, and real preserved-output positive and
+adversarial replay. Preserve original raw results and prior red dispositions.
+Require exact rosters and execution evidence wherever the decoder supplies
+them. Run targeted physical proof if the review identifies a gap that
+preserved output cannot answer. If the existing tools cannot prove that
+targeted case, require full physical admission. Record the maintainer-approved
+scope, exact evidence bindings and every unrun native gate. Missing review,
+mixed scope or uncertain semantics require full admission.
+
+## Physical workload and ordinary Debug coverage
 
 The native helper requires 103 app ASan / 69 package ASan /
 1,920 optimized app / 1,020 optimized package cases and four expected traps. The app
@@ -55,6 +82,17 @@ verification. Strict global idle/cold qualification and VTX-D1-001 remain separa
 #566 remains OPEN and freeze/v0.5 remain HOLD. A relevant failure is never converted
 to a Markdown exemption. Preserve and assess hosted red evidence without claiming
 sole environmental cause, automatic fallback or retry-until-green.
+
+Ordinary hosted Debug retains both actual DefaultOutput checks in
+`LoopEngineLifecycleTests`. The same named methods run in physical Debug ASan
+and the full optimized app. Physical Debug discovery executes zero methods.
+A future placement change requires actual physical, non-ASan Debug execution
+and independent replay of the exact relocated cases.
+
+| Method | Existing actual-host coverage |
+| --- | --- |
+| `testActualHostCoalescesEditsWithoutMainActorAcknowledgementThenColdSeeksAndReturnsToNormal` | 44.1 and 48 kHz with the ten-second progress deadline |
+| `testBlockedActualProducerStopsAfterNativeRetirementAndRejectsLateWork` | 48 kHz with the ten-second native retirement deadline |
 
 Physical PR admission binds head/tree/base/merge-base/synthetic integration and
 ordinary CI as the runbook requires. Hosted schedule uses `github.sha`, and dispatch

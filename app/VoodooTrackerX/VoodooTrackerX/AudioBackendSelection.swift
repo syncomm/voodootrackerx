@@ -472,7 +472,7 @@ struct RuntimeCMixerOutputHostLifecycle: Equatable {
         state = .stopped
     }
 
-    private mutating func recordError(_ status: OSStatus) {
+    mutating func recordError(_ status: OSStatus) {
         if status != noErr {
             lastErrorStatus = status
         }

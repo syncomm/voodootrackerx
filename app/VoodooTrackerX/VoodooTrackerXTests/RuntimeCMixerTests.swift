@@ -265,20 +265,19 @@ final class RuntimeMixerAdmissionFailureTests: XCTestCase {
         let candidate = core()
         fill(candidate)
         XCTAssertTrue(renderCoreAudioRuntimePCM(candidate, frames: 512).contains { $0 != 0 })
-        let published = Atomic(false)
-        let request = AudioVoiceRequest(sample: makePlaybackSample(), note: 49, channel: 999)
-        DispatchQueue.concurrentPerform(iterations: 8) { worker in
-            if worker == 0 {
-                XCTAssertFalse(candidate.trigger(request))
-                published.store(true, ordering: .releasing)
-            } else {
-                for _ in 0..<16 {
-                    let mustBeSilent = published.load(ordering: .acquiring)
-                    let output = renderCoreAudioRuntimePCM(candidate, frames: 512)
-                    if mustBeSilent { XCTAssertTrue(output.allSatisfy { $0 == 0 }) }
-                }
+        // Admit the overflowing note at the next callback boundary. Only the
+        // audio owner can attempt a voice birth while a host is running.
+        candidate.configureAdapterEventScheduleForTesting([birth(999, frame: 512)], runtimeFrameOffset: 0)
+        candidate.beginHostRendering()
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in
+            for _ in 0..<16 {
+                let output = renderCoreAudioRuntimePCM(candidate, frames: 512, initialValue: -1)
+                XCTAssertTrue(output.allSatisfy { $0 == 0 })
             }
         }
+        candidate.endHostRendering()
+        XCTAssertEqual(candidate.snapshot().currentFrame, 512)
+        let request = AudioVoiceRequest(sample: makePlaybackSample(), note: 49, channel: 999)
         XCTAssertEqual(try XCTUnwrap(candidate.consumeAdmissionFault()).reason, .voiceCapacity)
         XCTAssertNil(candidate.consumeAdmissionFault())
         // All test callbacks have joined before the correctly ordered generation reset.
@@ -1504,19 +1503,23 @@ final class RuntimeCMixerColdPlanAssemblyTests: XCTestCase {
             XCTAssertEqual(bounded.categories, full.categories, "Out-of-range diagnostic categories remain visible")
             XCTAssertEqual(bounded.metrics.fullWidthPlanCopyCount, 0)
             let compactStorage = RuntimeCMixerAdapterEventStorage(events: bounded.events,
-                orderingEntries: bounded.runtimeOrderingEntries)
+                orderingEntries: bounded.runtimeOrderingEntries, scheduleMetadata: bounded.scheduleMetadata)
             XCTAssertEqual(compactStorage, RuntimeCMixerAdapterEventStorage(events: expected))
         }
     }
 
     func testResultingRuntimeKeysRetainTheDistinctComparatorAndCachedStorage() {
-        let input = [event(3, 6, action: trigger()),
-                     event(2, 6, tick: 2, action: .gainPanUpdate(activeEventIndex: 0, gain: 0.5, pan: nil))]
+        XCTAssertEqual(MemoryLayout<RuntimeCMixerAdapterPlanAssembly.OrderingRecord>.stride, 56)
+        XCTAssertEqual(MemoryLayout<RuntimeCMixerAdapterEventStorage.OrderEntry>.stride, 32)
+        XCTAssertEqual(MemoryLayout<RuntimeCMixerEventCategories>.stride, 2)
+        let input = [event(3, 6, categories: ["key_off", "hxy_global_volume"], action: trigger()),
+                     event(2, 6, tick: 2, categories: ["key_off_fadeout", "global_volume_update"],
+                           action: .gainPanUpdate(activeEventIndex: 0, gain: 0.5, pan: nil))]
         let result = assemble(input)
         XCTAssertEqual(result.events.map(\.id), [3, 2])
         let plan = RuntimeCMixerAdapterEventPlan(generated: true, sampleRate: 100, plannedSongEndFrame: 10,
             plannedEventCount: result.events.count, events: result.events, categories: result.categories, plan: nil,
-            runtimeOrderingEntries: result.runtimeOrderingEntries)
+            runtimeOrderingEntries: result.runtimeOrderingEntries, scheduleMetadata: result.scheduleMetadata)
         XCTAssertEqual(plan.eventStorage, RuntimeCMixerAdapterEventStorage(events: result.events))
         let core = RuntimeCMixerRenderCore(config: .init(sampleRate: 100, channelCount: 1), maximumRenderFrames: 64)
         for _ in 0..<2 {
@@ -1525,6 +1528,10 @@ final class RuntimeCMixerColdPlanAssemblyTests: XCTestCase {
             XCTAssertEqual(configured.fullQueuedEventCopyCount, 0)
             let snapshot = core.adapterEventScheduleForTesting()
             XCTAssertEqual(snapshot.references.map { snapshot.events[$0.planEventIndex].id }, [2, 3])
+            XCTAssertEqual(snapshot.references.map(\.hasKeyOff), [false, true])
+            XCTAssertEqual(snapshot.references.map(\.hasGlobalVolumeUpdate), [true, false])
+            XCTAssertEqual(snapshot.references.map(\.categoryMask), [6, 6])
+            XCTAssertEqual(snapshot.references.map(\.preparedBirthIndex), [-1, 0])
             plan.events.withUnsafeBufferPointer { original in
                 snapshot.events.withUnsafeBufferPointer { retained in XCTAssertEqual(original.baseAddress, retained.baseAddress) }
             }
@@ -5187,6 +5194,11 @@ final class RuntimeCMixerTests: XCTestCase {
         XCTAssertEqual(capture.snapshot.truncated, true)
         XCTAssertEqual(capture.snapshot.clippingSampleCount, 0)
         XCTAssertEqual(capture.snapshot.overrangeSampleCount, 0)
+        XCTAssertPCMEqual(capture.block.interleavedPCM, [0.25, 0.5, 0.75])
+        buffer.reset()
+        output[0] = -0.5
+        _ = output.withUnsafeMutableBufferPointer { buffer.capture($0, frameCount: 3, channelCount: 1) }
+        XCTAssertPCMEqual(try XCTUnwrap(buffer.blockSnapshot()).block.interleavedPCM, [-0.5, 0.5, 0.75])
         XCTAssertPCMEqual(capture.block.interleavedPCM, [0.25, 0.5, 0.75])
     }
 
@@ -9275,7 +9287,7 @@ final class RuntimeCMixerTests: XCTestCase {
         XCTAssertEqual(snapshot.outputBufferCopyLayout, "single_interleaved_buffer")
     }
 
-    func testRuntimeCMixerCoreAudioCallbackLockFailureReusesLastOutputWithoutSkippingAudio() {
+    func testRuntimeCMixerCoreAudioCallbackAdvancesUnderInspectionContention() {
         let core = RuntimeCMixerRenderCore(
             config: MixerRenderConfig(sampleRate: 1_000, channelCount: 1),
             maximumRenderFrames: 16,
@@ -9288,47 +9300,69 @@ final class RuntimeCMixerTests: XCTestCase {
         XCTAssertTrue(core.trigger(AudioVoiceRequest(sample: sample, note: 49, channel: 0)))
         XCTAssertPCMEqual(renderCoreAudioRuntimePCM(core, frames: 2), [0, 0.1])
 
-        var lockedOutput = [Float]()
+        core.beginHostRendering()
+        defer { core.endHostRendering() }
         core.withRenderLockHeldForTesting {
-            lockedOutput = renderCoreAudioRuntimePCM(core, frames: 2, initialValue: -1)
+            XCTAssertPCMEqual(renderCoreAudioRuntimePCM(core, frames: 2, initialValue: -1), [0.3, 0.6])
         }
-
-        XCTAssertPCMEqual(lockedOutput, [0, 0.1])
         let snapshot = core.snapshot()
-        XCTAssertEqual(snapshot.callbackLockAttemptCount, 2)
-        XCTAssertEqual(snapshot.callbackTryLockFailureCount, 1)
-        XCTAssertEqual(snapshot.callbackLockFailureCount, 1)
-        XCTAssertEqual(snapshot.callbackRenderedFromStaleSnapshotCount, 1)
+        XCTAssertEqual(snapshot.callbackLockAttemptCount, 0)
+        XCTAssertEqual(snapshot.callbackTryLockFailureCount, 0)
+        XCTAssertEqual(snapshot.callbackLockFailureCount, 0)
+        XCTAssertEqual(snapshot.callbackRenderedFromStaleSnapshotCount, 0)
         XCTAssertEqual(snapshot.callbackSkippedAudioDueToLockCount, 0)
         XCTAssertEqual(snapshot.callbackRenderedSilenceDueToUnavailableStateCount, 0)
-        XCTAssertEqual(snapshot.callbackSkippedDiagnosticsDueToLockCount, 1)
-        XCTAssertEqual(snapshot.callbackLockFailureAudioImpact, true)
-        XCTAssertEqual(snapshot.renderCallbackCount, 1)
+        XCTAssertEqual(snapshot.callbackSkippedDiagnosticsDueToLockCount, 0)
+        XCTAssertNil(snapshot.callbackLockFailureAudioImpact)
+        XCTAssertEqual(snapshot.currentFrame, 4)
+        XCTAssertEqual(snapshot.renderCallbackCount, 2)
+        XCTAssertEqual(snapshot.successfulRenderCount, 2)
+        XCTAssertEqual(snapshot.failedRenderCount, 0)
+    }
+
+    func testRuntimeCMixerCoreAudioOverlapSilencesWithoutReplayingOrAdvancing() {
+        let core = RuntimeCMixerRenderCore(config: .init(sampleRate: 1_000, channelCount: 1),
+            maximumRenderFrames: 16)
+        let sample = makePlaybackSample(pcm: [0.25, 0.5, 0.75, 1], baseSampleRate: 1_000)
+        XCTAssertTrue(core.trigger(AudioVoiceRequest(sample: sample, note: 49, channel: 0)))
+        XCTAssertTrue(renderCoreAudioRuntimePCM(core, frames: 2).contains { $0 != 0 })
+        core.withRenderOwnerHeldForTesting {
+            XCTAssertPCMEqual(renderCoreAudioRuntimePCM(core, frames: 2, initialValue: -1), [0, 0])
+        }
+        let snapshot = core.snapshot()
+        XCTAssertEqual(snapshot.callbackLockAttemptCount, 0)
+        XCTAssertEqual(snapshot.callbackRenderedFromStaleSnapshotCount, 0)
+        XCTAssertEqual(snapshot.callbackRenderedSilenceDueToUnavailableStateCount, 1)
+        XCTAssertEqual(snapshot.currentFrame, 2)
         XCTAssertEqual(snapshot.successfulRenderCount, 1)
         XCTAssertEqual(snapshot.failedRenderCount, 0)
     }
 
-    func testRuntimeCMixerCoreAudioCallbackLockFailureCountsUnavailableStateSilence() {
-        let core = RuntimeCMixerRenderCore(
-            config: MixerRenderConfig(sampleRate: 1_000, channelCount: 1),
-            maximumRenderFrames: 16
-        )
-
-        var lockedOutput = [Float]()
-        core.withRenderLockHeldForTesting {
-            lockedOutput = renderCoreAudioRuntimePCM(core, frames: 2, initialValue: -1)
+    func testRuntimeCMixerConcurrentInspectionReadsOnlyCompletedQuantum() {
+        let core = RuntimeCMixerRenderCore(config: .init(sampleRate: 48_000, channelCount: 1),
+                                          maximumRenderFrames: 16)
+        core.beginHostRendering()
+        DispatchQueue.concurrentPerform(iterations: 5) { worker in
+            if worker == 0 {
+                for _ in 0..<512 { _ = renderCoreAudioRuntimePCM(core, frames: 13) }
+            } else {
+                var previous: UInt64 = 0
+                for _ in 0..<1024 {
+                    let snapshot = core.snapshot()
+                    XCTAssertGreaterThanOrEqual(snapshot.currentFrame, previous)
+                    XCTAssertEqual(snapshot.currentFrame, snapshot.successfulRenderCount * 13)
+                    if snapshot.currentFrame > 0 {
+                        XCTAssertEqual(snapshot.callbackEndFrame, snapshot.currentFrame)
+                        XCTAssertEqual(snapshot.callbackStartFrame, snapshot.currentFrame - 13)
+                    }
+                    previous = snapshot.currentFrame
+                }
+            }
         }
-
-        XCTAssertPCMEqual(lockedOutput, [0, 0])
-        let snapshot = core.snapshot()
-        XCTAssertEqual(snapshot.callbackLockAttemptCount, 1)
-        XCTAssertEqual(snapshot.callbackTryLockFailureCount, 1)
-        XCTAssertEqual(snapshot.callbackRenderedFromStaleSnapshotCount, 0)
-        XCTAssertEqual(snapshot.callbackRenderedSilenceDueToUnavailableStateCount, 1)
-        XCTAssertEqual(snapshot.callbackSkippedAudioDueToLockCount, 0)
-        XCTAssertEqual(snapshot.callbackLockFailureAudioImpact, true)
-        XCTAssertEqual(snapshot.successfulRenderCount, 0)
-        XCTAssertEqual(snapshot.failedRenderCount, 0)
+        let live = core.snapshot()
+        core.endHostRendering()
+        XCTAssertEqual(live.currentFrame, 512 * 13)
+        XCTAssertEqual(live, core.snapshot())
     }
 
     func testRuntimeCMixerCallbackDiagnosticDrainSkipsInsteadOfBlockingOnRenderLock() {

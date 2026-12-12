@@ -388,6 +388,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         playbackEngine.playbackDidFail = { [weak self] fault in
             self?.presentRuntimeMixerAdmissionFailure(fault)
         }
+        playbackEngine.playbackHostDidFail = { [weak self] _ in
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Playback Stopped"
+            alert.informativeText = "The audio engine could not access playback state. Press Play to retry."
+            self?.presentTopLevelDocumentAlert(alert)
+        }
         playbackEngine.userLoopPlaybackDidFail = { [weak self] fault in
             self?.presentUserLoopPlaybackFailure(fault)
         }

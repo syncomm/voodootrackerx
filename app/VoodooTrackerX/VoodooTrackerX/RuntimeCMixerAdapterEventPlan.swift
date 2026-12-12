@@ -84,13 +84,104 @@ struct RuntimeCMixerAdapterEvent: Equatable {
     }
 }
 
+/// A category run is decoded once while the planner already compares and unions
+/// its labels. Keep literal counts distinct from aliases in the burst mask.
+struct RuntimeCMixerEventCategories: Equatable {
+    static let gainPanUpdateCategoryBit: UInt32 = 1 << 0
+    static let globalVolumeUpdateCategoryBit: UInt32 = 1 << 1
+    static let keyOffFadeoutCategoryBit: UInt32 = 1 << 2
+    static let noteCutCategoryBit: UInt32 = 1 << 3
+    static let noteTriggerCategoryBit: UInt32 = 1 << 4
+    static let replacementStopRampCategoryBit: UInt32 = 1 << 5
+    static let stepUpdateCategoryBit: UInt32 = 1 << 6
+    static let otherCategoryBit: UInt32 = 1 << 7
+
+    private(set) var mask: UInt8 = 0
+    private var literals: UInt8 = 0
+    var hasKeyOff: Bool { literals & 1 != 0 }
+    var hasGlobalVolumeUpdate: Bool { literals & 2 != 0 }
+
+    init(_ labels: [String]) {
+        for label in labels {
+            mask |= UInt8(Self.categoryMask(for: label))
+            if label == "key_off" { literals |= 1 }
+            if label == "global_volume_update" { literals |= 2 }
+        }
+    }
+
+    static func categoryMask(for rawCategory: String) -> UInt32 {
+        switch rawCategory {
+        case "gain_pan_update":
+            return gainPanUpdateCategoryBit
+        case "hxy_global_volume", "hxy_global_volume_update", "global_volume_update":
+            return globalVolumeUpdateCategoryBit
+        case "key_off", "key_off_fadeout":
+            return keyOffFadeoutCategoryBit
+        case "note_cut":
+            return noteCutCategoryBit
+        case "note_trigger":
+            return noteTriggerCategoryBit
+        case "replacement", "replacement_stop_ramp":
+            return replacementStopRampCategoryBit
+        case "step_pitch_update", "step_update":
+            return stepUpdateCategoryBit
+        default:
+            return otherCategoryBit
+        }
+    }
+}
+
+/// Fits in the priority word of a temporary sort record. The public ordering
+/// index retains its four original fields, including the exact integer priority.
+struct RuntimeCMixerCommandKey: Equatable {
+    let priority: UInt8
+    let categories: RuntimeCMixerEventCategories
+    let channel: UInt16
+    static let birthPriority: UInt8 = 2
+
+    init(_ event: RuntimeCMixerAdapterEvent, categories: RuntimeCMixerEventCategories) {
+        priority = Self.priority(event)
+        self.categories = categories
+        // Sparse or invalid labels take the exact-key reservation path.
+        channel = UInt16(exactly: event.channelIndex) ?? .max
+    }
+
+    private static func priority(_ event: RuntimeCMixerAdapterEvent) -> UInt8 {
+        switch event.action {
+        case .gainPanUpdate: return 0
+        case let .stepUpdate(_, step): return step == 0 && event.categories.contains("initial_pitch_hold") ? 3 : 0
+        case .noteCut, .sourceStop: return 1
+        case .noteTrigger: return birthPriority
+        case .playbackStateChange: return 3
+        case .envelopePositionUpdate: return 4
+        case .envelopeSemanticUpdate, .channelSemanticUpdate: return 5
+        case .audibleTargetUpdate: return 6
+        }
+    }
+}
+
+/// Two bytes per event in immutable plan order. The runtime sort permutes
+/// references only. No extra event payloads or category arrays are retained.
+struct RuntimeCMixerScheduleMetadata: Equatable {
+    private(set) var categories = [RuntimeCMixerEventCategories]()
+    private(set) var maximumChannel = -1
+
+    init(capacity: Int) { categories.reserveCapacity(capacity) }
+
+    mutating func append(_ key: RuntimeCMixerCommandKey) {
+        categories.append(key.categories)
+        maximumChannel = max(maximumChannel, Int(key.channel))
+    }
+}
+
 /// Orders small keys and permutes owned event storage without another full-width array.
 struct RuntimeCMixerAdapterPlanAssembly {
     struct OrderingRecord {
         var eventIndex: Int
         let frame: Int
         let tick: Int
-        let priority: Int
+        let command: RuntimeCMixerCommandKey
+        var priority: Int { Int(command.priority) }
         let order: Int
         let row: Int
         let id: Int
@@ -110,6 +201,7 @@ struct RuntimeCMixerAdapterPlanAssembly {
     struct Result {
         let events: [RuntimeCMixerAdapterEvent]
         let runtimeOrderingEntries: [RuntimeCMixerAdapterEventStorage.OrderEntry]
+        let scheduleMetadata: RuntimeCMixerScheduleMetadata
         let categories: [String]
         let metrics: Metrics
     }
@@ -118,6 +210,7 @@ struct RuntimeCMixerAdapterPlanAssembly {
     private var ordering = [OrderingRecord]()
     private var categories = Set<String>()
     private var previousCategories: [String]?
+    private var categoryFlags = RuntimeCMixerEventCategories([])
     private var categoryUnionCount = 0
     private var categoryNanoseconds: UInt64 = 0
     private var reservedCapacity = 0
@@ -132,17 +225,19 @@ struct RuntimeCMixerAdapterPlanAssembly {
     }
 
     mutating func append(_ event: RuntimeCMixerAdapterEvent) {
-        ordering.append(.init(eventIndex: count, frame: event.scheduledFrame, tick: event.syntheticTick,
-            priority: Self.priority(event), order: event.source.orderIndex, row: event.source.rowIndex, id: event.id))
-        events.append(event)
         let start = measuresCategories ? DispatchTime.now().uptimeNanoseconds : nil
         // Long semantic publication runs share categories; union an unchanged run only once.
         if previousCategories != event.categories {
             categories.formUnion(event.categories)
             previousCategories = event.categories
+            categoryFlags = RuntimeCMixerEventCategories(event.categories)
             categoryUnionCount += 1
         }
         if let start { categoryNanoseconds += DispatchTime.now().uptimeNanoseconds - start }
+        ordering.append(.init(eventIndex: count, frame: event.scheduledFrame, tick: event.syntheticTick,
+            command: .init(event, categories: categoryFlags),
+            order: event.source.orderIndex, row: event.source.rowIndex, id: event.id))
+        events.append(event)
     }
 
     /// Counts come from already-built bounded adapter arrays, never raw module headers.
@@ -189,8 +284,10 @@ struct RuntimeCMixerAdapterPlanAssembly {
         }
         let orderedEvents = events
         // Reuse scalar keys for the distinct runtime comparator without another wide-array walk.
+        var metadata = RuntimeCMixerScheduleMetadata(capacity: ordering.count)
         let runtimeEntries = ordering.enumerated().map { index, key in
-            RuntimeCMixerAdapterEventStorage.OrderEntry(eventIndex: index, scheduledFrame: key.frame,
+            metadata.append(key.command)
+            return RuntimeCMixerAdapterEventStorage.OrderEntry(eventIndex: index, scheduledFrame: key.frame,
                 priority: key.priority, eventID: key.id)
         }
         events = []
@@ -206,7 +303,7 @@ struct RuntimeCMixerAdapterPlanAssembly {
         profileSession?.recordMeasuredPhase("cold_category_aggregation", elapsedMS: Double(categoryNanoseconds) / 1_000_000,
             fields: [.init("category_event_visit_count", eventCount), .init("category_union_count", categoryUnionCount),
                      .init("category_flat_map_count", metrics.categoryFlatMapCount)])
-        return Result(events: orderedEvents, runtimeOrderingEntries: runtimeEntries,
+        return Result(events: orderedEvents, runtimeOrderingEntries: runtimeEntries, scheduleMetadata: metadata,
             categories: sortedCategories, metrics: metrics)
     }
 
@@ -241,19 +338,6 @@ struct RuntimeCMixerAdapterPlanAssembly {
             }
         }
     }
-
-    private static func priority(_ event: RuntimeCMixerAdapterEvent) -> Int {
-        switch event.action {
-        case .gainPanUpdate: return 0
-        case let .stepUpdate(_, step): return step == 0 && event.categories.contains("initial_pitch_hold") ? 3 : 0
-        case .noteCut, .sourceStop: return 1
-        case .noteTrigger: return 2
-        case .playbackStateChange: return 3
-        case .envelopePositionUpdate: return 4
-        case .envelopeSemanticUpdate, .channelSemanticUpdate: return 5
-        case .audibleTargetUpdate: return 6
-        }
-    }
 }
 
 /// Immutable semantic event storage paired with a small, once-built runtime ordering index.
@@ -263,18 +347,37 @@ struct RuntimeCMixerAdapterEventStorage: Equatable {
         let scheduledFrame: Int
         let priority: Int
         let eventID: Int
+        var isBirth: Bool { priority == Int(RuntimeCMixerCommandKey.birthPriority) }
     }
 
     let events: [RuntimeCMixerAdapterEvent]
     let ordering: [OrderEntry]
+    let scheduleMetadata: RuntimeCMixerScheduleMetadata
 
     init(events: [RuntimeCMixerAdapterEvent], orderingEntries: [OrderEntry]? = nil,
+         scheduleMetadata: RuntimeCMixerScheduleMetadata? = nil,
          profileSession: AdapterPlanProfileSession? = nil) {
         let start = profileSession?.beginPhase()
         self.events = events
-        var ordering = orderingEntries ?? events.enumerated().map { index, event in
-            OrderEntry(eventIndex: index, scheduledFrame: event.scheduledFrame,
-                       priority: Self.priority(event), eventID: event.id)
+        var ordering: [OrderEntry]
+        if let orderingEntries, let scheduleMetadata {
+            precondition(scheduleMetadata.categories.count == events.count)
+            ordering = orderingEntries
+            self.scheduleMetadata = scheduleMetadata
+        } else {
+            var metadata = RuntimeCMixerScheduleMetadata(capacity: events.count)
+            var entries = [OrderEntry]()
+            if orderingEntries == nil { entries.reserveCapacity(events.count) }
+            for (index, event) in events.enumerated() {
+                let key = RuntimeCMixerCommandKey(event, categories: .init(event.categories))
+                metadata.append(key)
+                if orderingEntries == nil {
+                    entries.append(.init(eventIndex: index, scheduledFrame: event.scheduledFrame,
+                        priority: Int(key.priority), eventID: event.id))
+                }
+            }
+            self.scheduleMetadata = metadata
+            ordering = orderingEntries ?? entries
         }
         // Runtime frame/priority/id differs from the cold plan's tick/source comparator.
         // Sorting only keys also preserves original writer order for identical keys.
@@ -290,19 +393,6 @@ struct RuntimeCMixerAdapterEventStorage: Equatable {
             AdapterPlanProfileField("index_sort_count", 1),
             AdapterPlanProfileField("ordering_entries_precomputed", orderingEntries != nil)
         ])
-    }
-
-    private static func priority(_ event: RuntimeCMixerAdapterEvent) -> Int {
-        switch event.action {
-        case .gainPanUpdate: return 0
-        case let .stepUpdate(_, step): return step == 0 && event.categories.contains("initial_pitch_hold") ? 3 : 0
-        case .noteCut, .sourceStop: return 1
-        case .noteTrigger: return 2
-        case .playbackStateChange: return 3
-        case .envelopePositionUpdate: return 4
-        case .envelopeSemanticUpdate, .channelSemanticUpdate: return 5
-        case .audibleTargetUpdate: return 6
-        }
     }
 }
 
@@ -431,6 +521,7 @@ struct RuntimeCMixerAdapterEventPlan: Equatable {
     init(generated: Bool, sampleRate: Double, plannedSongEndFrame: Int?, plannedEventCount: Int,
          events: [RuntimeCMixerAdapterEvent], categories: [String], plan: PlaybackSongSyntheticPlan?,
          runtimeOrderingEntries: [RuntimeCMixerAdapterEventStorage.OrderEntry]? = nil,
+         scheduleMetadata: RuntimeCMixerScheduleMetadata? = nil,
          profileSession: AdapterPlanProfileSession? = nil) {
         self.generated = generated
         self.sampleRate = sampleRate
@@ -438,7 +529,8 @@ struct RuntimeCMixerAdapterEventPlan: Equatable {
         self.plannedEventCount = plannedEventCount
         self.categories = categories
         semanticPlanStorage = plan.map(RuntimeCMixerSemanticPlanStorage.init)
-        eventStorage = .init(events: events, orderingEntries: runtimeOrderingEntries, profileSession: profileSession)
+        eventStorage = .init(events: events, orderingEntries: runtimeOrderingEntries,
+            scheduleMetadata: scheduleMetadata, profileSession: profileSession)
     }
 
     var plannedSongEndSeconds: Double? {
@@ -1259,7 +1351,7 @@ struct RuntimeCMixerAdapterEventPlan: Equatable {
             events: assembly.events,
             categories: assembly.categories,
             plan: adaptedPlan,
-            runtimeOrderingEntries: assembly.runtimeOrderingEntries,
+            runtimeOrderingEntries: assembly.runtimeOrderingEntries, scheduleMetadata: assembly.scheduleMetadata,
             profileSession: profileSession
         )
         profileSession?.recordPhase(

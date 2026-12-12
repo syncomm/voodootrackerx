@@ -58,6 +58,87 @@ func makeAuthoredBxxTestSong(linear: Bool = true, passes: Int? = nil) throws -> 
 /// Uses the existing normal full-plan Core as PCM oracle; only production continuation
 /// chooses/interprets each bounded batch and prepares the native commands.
 final class RuntimeLoopNativeBatchStoragePCMTests: XCTestCase {
+    func testPreparedFullPlanBirthPreservesOffsetEnvelopeAndNativeOwnerAcrossReplacement() throws {
+        for rate in [44_100.0, 48_000] {
+            let core = makeCore(rate)
+            let sample = MixerSampleBuffer(monoPCM: [.nan, 0.75, -0.5, .infinity, 0.125])
+            let loop = MixerSampleLoop(mode: .pingPong, startFrame: 0, endFrame: 5)
+            let volume = MixerEnvelope(points: [.init(positionFrame: 0, value: 1),
+                .init(positionFrame: 15, value: 0.3)], sustainFrame: 2)
+            let mapping = makeSyntheticEventMapping()
+            func event(_ frame: Int, start: Int = 1) -> RuntimeCMixerAdapterEvent {
+                let note = SyntheticTrackerEvent(row: 0, scheduledStartFrame: frame, sample: sample,
+                    playbackStep: 0.75, loop: loop, initialSourceFrame: start, volumeEnvelope: volume,
+                    keyOffFrame: frame + 5, fadeoutFrameDecrement: 0.001)
+                return .init(id: frame, source: mapping.source, channelIndex: 0, syntheticTick: 0,
+                    scheduledFrame: frame, action: .noteTrigger(eventIndex: 0, event: note, mapping: mapping),
+                    categories: ["note_trigger", "key_off"])
+            }
+            core.configureAdapterEventSchedule([event(1), event(3, start: 5), event(7), event(128)],
+                runtimeFrameOffset: -3)
+            // Prefix and invalid offset own no prepared birth. Two valid births share one PCM copy.
+            XCTAssertEqual(core.adapterBirthStorageForTesting().births, 2)
+            XCTAssertEqual(core.adapterBirthStorageForTesting().payloads, 1)
+            let oracle = CSoftwareMixer(config: core.config)
+            XCTAssertEqual(renderCoreAudioRuntimePCM(core, frames: 4), oracle.render(frames: 4).interleavedPCM)
+            let voice = oracle.addVoice(sample: sample, playbackStep: 0.75, loop: loop, initialSourceFrame: 1,
+                volumeEnvelope: volume, keyOffFrame: 9, fadeoutFrameDecrement: 0.001, sourceOnsetElapsedFrames: 0)
+            oracle.setChannelTag(0, forVoiceAt: voice)
+            XCTAssertEqual(renderCoreAudioRuntimePCM(core, frames: 3), oracle.render(frames: 3).interleavedPCM)
+            core.clearAdapterEventSchedule()
+            XCTAssertEqual(core.adapterBirthStorageForTesting().births, 0)
+            XCTAssertEqual(core.adapterBirthStorageForTesting().payloads, 1)
+            XCTAssertEqual(renderCoreAudioRuntimePCM(core, frames: 59), oracle.render(frames: 59).interleavedPCM)
+            let actual = try XCTUnwrap(core.adapterVoiceDiagnosticForTesting(eventIndex: 0))
+            XCTAssertFalse(actual.keyOn)
+            XCTAssertEqual(actual, oracle.voiceDiagnostic(forVoiceAt: voice))
+            core.stopAll()
+            XCTAssertEqual(core.adapterBirthStorageForTesting().payloads, 0)
+        }
+    }
+
+    func testLegacyLoopReusesBirthAndDescriptorStorageAfterPartialFirstCycle() {
+        let core = makeCore(1_000)
+        let mapping = makeSyntheticEventMapping()
+        let sample = MixerSampleBuffer(monoPCM: [1, -1, 0.25, 0.75])
+        let position = mapping.source
+        let events = [0, 5].map { frame in
+            RuntimeCMixerAdapterEvent(id: frame, source: position, channelIndex: 0, syntheticTick: 0,
+                scheduledFrame: frame, action: .noteTrigger(eventIndex: 0, event: .init(row: 0,
+                    scheduledStartFrame: frame, sample: sample, keyOffFrame: frame + 1), mapping: mapping),
+                categories: frame == 0 ? ["key_off", "global_volume_update"] : ["key_off_fadeout", "hxy_global_volume"])
+        }
+        let loop = RuntimeCMixerAdapterEventLoopRange(playbackRange: .init(
+            orderEntry: .init(orderIndex: 0, patternIndex: 0), firstPosition: position,
+            lastPosition: position, rowCount: 1), plannedStartFrame: 0, plannedEndFrame: 8, events: events)
+        let install = core.configureAdapterEventSchedule([], runtimeFrameOffset: -10, loopRange: loop)
+        XCTAssertEqual(install.queuedEventCount, 1)
+        XCTAssertEqual(install.descriptorStride, 24)
+        let inspection = core.adapterEventScheduleForTesting()
+        _ = renderCoreAudioRuntimePCM(core, frames: 131)
+        let applied = core.drainAppliedAdapterEventDiagnostics()
+        let expected = stride(from: 3, to: 131, by: 8).flatMap { [$0, $0 + 3] }
+        XCTAssertEqual(applied.map(\.plannedRuntimeFrame), expected)
+        XCTAssertTrue(applied.allSatisfy { $0.eventFrameDelta == 0 })
+        for item in applied {
+            let exact = item.event.id == 0 ? 1 : 0
+            XCTAssertEqual(item.sameFrameBurst?.keyOffCount, exact)
+            XCTAssertEqual(item.sameFrameBurst?.globalVolumeUpdateCount, exact)
+            // The 4-frame source at 5 is still sounding 3 frames later at
+            // the wrap. The 5-frame gap in the reverse direction leaves none.
+            let baseMask = RuntimeCMixerEventCategories.categoryMask(for: "key_off")
+                | RuntimeCMixerEventCategories.categoryMask(for: "global_volume_update")
+            let ramp = RuntimeCMixerEventCategories.replacementStopRampCategoryBit
+            XCTAssertEqual(item.sameFrameBurst?.replacementRampCount, exact)
+            XCTAssertEqual(item.sameFrameBurst?.categoryMask, exact == 1 ? baseMask | ramp : baseMask)
+        }
+        XCTAssertEqual(inspection.references.map(\.plannedRuntimeFrame), [3])
+        XCTAssertEqual(core.adapterBirthStorageForTesting().births, 2)
+        XCTAssertEqual(core.adapterBirthStorageForTesting().payloads, 1)
+        core.stopAll()
+        XCTAssertEqual(core.adapterBirthStorageForTesting().payloads, 0)
+    }
+
     func testFinitePostSongTargetsMatchOfflineAtSelectedOriginAndClearExactlyOnce() throws {
         for rate in [44_100.0, 48_000] { for linear in [true, false] {
             for (loop, enabled, released) in [(1, true, false), (2, true, true),

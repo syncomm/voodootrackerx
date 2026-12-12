@@ -2,6 +2,7 @@ import AVFoundation
 import AudioToolbox
 import Foundation
 import os
+import Synchronization
 
 @MainActor
 protocol RuntimeAudioDiagnosticOutput: AnyObject {
@@ -194,204 +195,347 @@ private struct RuntimeCMixerPendingTransition: Equatable {
     let updateCount: UInt64
 }
 
-private let runtimeCMixerDefaultOutputUnitRenderCallback: AURenderCallback = { userData, _, _, _, frameCount, ioData in
-    guard let ioData else {
-        return noErr
-    }
-    let host = Unmanaged<RuntimeCMixerDefaultOutputUnitHost>.fromOpaque(userData).takeUnretainedValue()
-    return host.render(frameCount: frameCount, ioData: ioData)
+struct RuntimeCMixerHostFailure: Equatable {
+    enum Reason { case overlap, start, stop, dispose }
+    let registration: UInt64
+    let reason: Reason
+    let status: OSStatus
+    let lastPublishedNativeFrame: UInt64
 }
 
-private final class RuntimeCMixerDefaultOutputUnitHost {
+/// One registration, one admission window. Closing cannot race a separate reader
+/// increment. The single atomic claim either owns the core or rejects immediately.
+final class RuntimeCMixerCallbackContext: @unchecked Sendable {
+    private static let closed = 1, active = 2, overlap = 4
+    private let gate = Atomic<Int>(1)
+    private let callbacks = Atomic<UInt64>(0)
     private let renderCore: RuntimeCMixerRenderCore
-    private(set) var configuration: RuntimeCMixerCoreAudioHostConfiguration
-    private var outputUnit: AudioUnit?
-    private var lifecycle = RuntimeCMixerOutputHostLifecycle()
+    let generation: UInt64
 
-    init(
-        configuration: RuntimeCMixerCoreAudioHostConfiguration,
-        renderCore: RuntimeCMixerRenderCore
-    ) {
-        self.configuration = configuration
-        self.renderCore = renderCore
+    init(generation: UInt64, core: RuntimeCMixerRenderCore) {
+        self.generation = generation
+        renderCore = core
     }
 
-    deinit {
-        reset()
+    fileprivate func open() { gate.store(0, ordering: .releasing) }
+    func close() { _ = gate.bitwiseOr(Self.closed, ordering: .acquiringAndReleasing) }
+    var drained: Bool {
+        callbacks.load(ordering: .acquiring) == 0 && gate.load(ordering: .acquiring) & Self.active == 0
+    }
+    var overlapped: Bool { gate.load(ordering: .acquiring) & Self.overlap != 0 }
+
+    func claim() -> Bool {
+        let claim = gate.compareExchange(expected: 0, desired: Self.active, ordering: .acquiringAndReleasing)
+        if claim.original == Self.active {
+            // A real simultaneous pull invalidates this registration only. A
+            // late call on an already closed generation must not fault its successor.
+            _ = gate.bitwiseOr(Self.overlap, ordering: .releasing)
+        }
+        return claim.exchanged
     }
 
-    var isPrepared: Bool {
-        outputUnit != nil && lifecycle.state != .stopped
-    }
+    func finish() { _ = gate.bitwiseAnd(~Self.active, ordering: .releasing) }
 
-    var isRunning: Bool {
-        lifecycle.state == .running
-    }
-
-    var lastPrepareStatus: OSStatus? {
-        lifecycle.lastPrepareStatus
-    }
-
-    var lastInitializeStatus: OSStatus? {
-        lifecycle.lastInitializeStatus
-    }
-
-    var lastStartStatus: OSStatus? {
-        lifecycle.lastStartStatus
-    }
-
-    var lastStopStatus: OSStatus? {
-        lifecycle.lastStopStatus
-    }
-
-    var lastErrorStatus: OSStatus? {
-        lifecycle.lastErrorStatus
-    }
-
-    @discardableResult
-    func prepare() -> OSStatus {
-        if isPrepared {
+    func render(flags: UnsafeMutablePointer<AudioUnitRenderActionFlags>, frameCount: UInt32,
+                ioData: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
+        // Include rejected calls in the lifetime fence, even though only a
+        // successful claim lets a callback borrow the render state.
+        _ = callbacks.wrappingAdd(1, ordering: .acquiringAndReleasing)
+        defer { _ = callbacks.wrappingSubtract(1, ordering: .releasing) }
+        guard let ioData else { return noErr }
+        guard claim() else {
+            flags.pointee.insert(.unitRenderAction_OutputIsSilence)
+            let buffers = UnsafeMutableAudioBufferListPointer(ioData)
+            // This host negotiates mono/stereo Float32. Bound invalid layouts
+            // as well as the ordinary split and interleaved case.
+            for index in 0..<min(buffers.count, 2) {
+                let buffer = buffers[index]
+                guard let data = buffer.mData else { continue }
+                let samples = min(Int(frameCount), 16_384) * min(2, max(1, Int(buffer.mNumberChannels)))
+                memset(data, 0, min(Int(buffer.mDataByteSize), samples * MemoryLayout<Float>.stride))
+            }
             return noErr
         }
-        var componentDescription = AudioComponentDescription(
-            componentType: kAudioUnitType_Output,
-            componentSubType: kAudioUnitSubType_DefaultOutput,
-            componentManufacturer: kAudioUnitManufacturer_Apple,
-            componentFlags: 0,
-            componentFlagsMask: 0
-        )
-        guard let component = AudioComponentFindNext(nil, &componentDescription) else {
-            let status = kAudio_ParamError
-            lifecycle.prepare(status: status)
-            return status
-        }
-        var unit: AudioUnit?
-        recordAudioUnitLifecycleCallIfCallbackActive()
-        let newInstanceStatus = AudioComponentInstanceNew(component, &unit)
-        guard newInstanceStatus == noErr else {
-            lifecycle.prepare(status: newInstanceStatus)
-            return newInstanceStatus
-        }
-        guard let unit else {
-            let status = kAudio_ParamError
-            lifecycle.prepare(status: status)
-            return status
-        }
-        outputUnit = unit
-
-        var streamDescription = configuration.streamDescription
-        recordAudioUnitLifecycleCallIfCallbackActive()
-        let streamFormatStatus = withUnsafePointer(to: &streamDescription) { pointer in
-            AudioUnitSetProperty(
-                unit,
-                kAudioUnitProperty_StreamFormat,
-                kAudioUnitScope_Input,
-                0,
-                pointer,
-                UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-            )
-        }
-        guard streamFormatStatus == noErr else {
-            lifecycle.prepare(status: streamFormatStatus)
-            reset()
-            return streamFormatStatus
-        }
-
-        var callback = AURenderCallbackStruct(
-            inputProc: runtimeCMixerDefaultOutputUnitRenderCallback,
-            inputProcRefCon: Unmanaged.passUnretained(self).toOpaque()
-        )
-        recordAudioUnitLifecycleCallIfCallbackActive()
-        let callbackStatus = withUnsafePointer(to: &callback) { pointer in
-            AudioUnitSetProperty(
-                unit,
-                kAudioUnitProperty_SetRenderCallback,
-                kAudioUnitScope_Input,
-                0,
-                pointer,
-                UInt32(MemoryLayout<AURenderCallbackStruct>.size)
-            )
-        }
-        guard callbackStatus == noErr else {
-            lifecycle.prepare(status: callbackStatus)
-            reset()
-            return callbackStatus
-        }
-
-        recordAudioUnitLifecycleCallIfCallbackActive()
-        let initializeStatus = AudioUnitInitialize(unit)
-        guard initializeStatus == noErr else {
-            lifecycle.prepare(status: initializeStatus, initializeStatus: initializeStatus)
-            reset()
-            return initializeStatus
-        }
-        lifecycle.prepare(status: noErr, initializeStatus: initializeStatus)
-        return noErr
+        defer { finish() }
+        return renderCore.render(frameCount: frameCount, ioData: ioData)
     }
+}
 
-    func prepareCallbackCapacity() -> Int? {
-        guard !isRunning, prepare() == noErr, let unit = outputUnit else { return nil }
+private let runtimeCMixerDefaultOutputUnitRenderCallback: AURenderCallback = { refcon, flags, _, _, frames, buffers in
+    // AU registration pins this object through successful Stop and callback
+    // replacement/disposal. No host or payload ownership transfers on this stack.
+    Unmanaged<RuntimeCMixerCallbackContext>.fromOpaque(refcon)._withUnsafeGuaranteedRef {
+        $0.render(flags: flags, frameCount: frames, ioData: buffers)
+    }
+}
+
+/// Control-side calls only. Dependency injection permits real lifecycle tests
+/// for Stop/disposal errors without changing hardware or a global Audio Unit.
+struct RuntimeCMixerUnitCalls {
+    var create: (UnsafeMutablePointer<AudioUnit?>) -> OSStatus = { unit in
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Output,
+            componentSubType: kAudioUnitSubType_DefaultOutput, componentManufacturer: kAudioUnitManufacturer_Apple,
+            componentFlags: 0, componentFlagsMask: 0)
+        guard let component = AudioComponentFindNext(nil, &description) else { return kAudio_ParamError }
+        return AudioComponentInstanceNew(component, unit)
+    }
+    var setFormat: (AudioUnit, inout AudioStreamBasicDescription) -> OSStatus = {
+        AudioUnitSetProperty($0, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &$1,
+                             UInt32(MemoryLayout<AudioStreamBasicDescription>.size))
+    }
+    var install: (AudioUnit, inout AURenderCallbackStruct) -> OSStatus = {
+        AudioUnitSetProperty($0, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &$1,
+                             UInt32(MemoryLayout<AURenderCallbackStruct>.size))
+    }
+    var initialize: (AudioUnit) -> OSStatus = AudioUnitInitialize
+    var start: (AudioUnit) -> OSStatus = AudioOutputUnitStart
+    var stop: (AudioUnit) -> OSStatus = AudioOutputUnitStop
+    var uninitialize: (AudioUnit) -> OSStatus = AudioUnitUninitialize
+    var dispose: (AudioUnit) -> OSStatus = AudioComponentInstanceDispose
+    var capacity: (AudioUnit) -> Int? = { unit in
         var frames: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         let status = AudioUnitGetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice,
             kAudioUnitScope_Global, 0, &frames, &size)
         return status == noErr && frames > 0 ? Int(frames) : nil
     }
+}
+
+/// Main controls this owner. Its final release may hand a failed, closed unit
+/// to off-audio custody, which is never read or written by the callback.
+private final class RuntimeCMixerDefaultOutputUnitHost: @unchecked Sendable {
+    private struct Custody {
+        var owners: [RuntimeCMixerDefaultOutputUnitHost] = []
+        var checking = false
+    }
+    private static let unfinished = Mutex(Custody())
+    private let renderCore: RuntimeCMixerRenderCore
+    private let configuration: RuntimeCMixerCoreAudioHostConfiguration
+    private let calls: RuntimeCMixerUnitCalls
+    private var outputUnit: AudioUnit?
+    private var lifecycle = RuntimeCMixerOutputHostLifecycle()
+    private(set) var registration: RuntimeCMixerCallbackContext?
+    private var generation: UInt64 = 0
+    private var initialized = false
+    private var borrowed = false
+    private var registrationUsed = false
+    private var requiresStop = false
+    private var notification: RuntimeCMixerHostFailure?
+    private var failedGeneration: UInt64?
+    private(set) var retirementRequired = false
+    var session: RuntimeLoopPlanningSession?
+
+    init(configuration: RuntimeCMixerCoreAudioHostConfiguration, renderCore: RuntimeCMixerRenderCore,
+         calls: RuntimeCMixerUnitCalls) {
+        self.configuration = configuration
+        self.renderCore = renderCore
+        self.calls = calls
+    }
+
+    var isPrepared: Bool { outputUnit != nil && initialized && !retirementRequired }
+    var isRunning: Bool { lifecycle.state == .running }
+    var permitsMutation: Bool { !borrowed && !retirementRequired }
+    var lastPrepareStatus: OSStatus? { lifecycle.lastPrepareStatus }
+    var lastInitializeStatus: OSStatus? { lifecycle.lastInitializeStatus }
+    var lastStartStatus: OSStatus? { lifecycle.lastStartStatus }
+    var lastStopStatus: OSStatus? { lifecycle.lastStopStatus }
+    var lastErrorStatus: OSStatus? { lifecycle.lastErrorStatus }
+
+    private func fail(_ reason: RuntimeCMixerHostFailure.Reason, _ status: OSStatus) {
+        lifecycle.recordError(status)
+        guard failedGeneration != generation else { return }
+        failedGeneration = generation
+        notification = .init(registration: generation, reason: reason, status: status,
+                             lastPublishedNativeFrame: renderCore.realtimeCurrentFrame)
+    }
+
+    func consumeFailure() -> RuntimeCMixerHostFailure? {
+        if registration?.overlapped == true { fail(.overlap, kAudioUnitErr_CannotDoInCurrentContext) }
+        defer { notification = nil }
+        return notification
+    }
+
+    private func beginRegistration() -> Bool {
+        guard permitsMutation, registration?.drained != false, generation < .max else { return false }
+        generation += 1
+        notification = nil
+        return true
+    }
+
+    private func install(on unit: AudioUnit) -> OSStatus {
+        let next = RuntimeCMixerCallbackContext(generation: generation, core: renderCore)
+        var callback = AURenderCallbackStruct(inputProc: runtimeCMixerDefaultOutputUnitRenderCallback,
+            inputProcRefCon: Unmanaged.passUnretained(next).toOpaque())
+        renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+        let status = calls.install(unit, &callback)
+        if status == noErr {
+            registration = next
+            registrationUsed = false
+        }
+        return status
+    }
+
+    @discardableResult
+    func prepare() -> OSStatus {
+        if isPrepared { return noErr }
+        guard beginRegistration(), Self.finishAbandonedUnits() else { return kAudioUnitErr_CannotDoInCurrentContext }
+        var unit: AudioUnit?
+        renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+        let created = calls.create(&unit)
+        guard created == noErr, let unit else {
+            let status = created == noErr ? kAudio_ParamError : created
+            lifecycle.prepare(status: status)
+            return status
+        }
+        outputUnit = unit
+        var format = configuration.streamDescription
+        renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+        let formatStatus = calls.setFormat(unit, &format)
+        let registrationStatus = formatStatus == noErr ? install(on: unit) : formatStatus
+        if registrationStatus == noErr { renderCore.recordAudioUnitLifecycleCallIfCallbackActive() }
+        let status = registrationStatus == noErr ? calls.initialize(unit) : registrationStatus
+        lifecycle.prepare(status: status, initializeStatus: registrationStatus == noErr ? status : nil)
+        initialized = status == noErr
+        if status != noErr { _ = reset() }
+        return status
+    }
+
+    func prepareCallbackCapacity() -> Int? {
+        guard permitsMutation, prepare() == noErr, let unit = outputUnit else { return nil }
+        return calls.capacity(unit)
+    }
 
     @discardableResult
     func start() -> OSStatus {
-        if isRunning {
-            return noErr
+        guard !retirementRequired else { return kAudioUnitErr_CannotDoInCurrentContext }
+        if isRunning { return noErr }
+        let prepared = prepare()
+        guard prepared == noErr, let unit = outputUnit else {
+            fail(.start, prepared)
+            return prepared
         }
-        let prepareStatus = prepare()
-        guard prepareStatus == noErr,
-              let unit = outputUnit else {
-            return prepareStatus
+        if registrationUsed {
+            let installed = beginRegistration() ? install(on: unit) : kAudioUnitErr_CannotDoInCurrentContext
+            guard installed == noErr else {
+                fail(.start, installed)
+                _ = reset()
+                return installed
+            }
         }
-        recordAudioUnitLifecycleCallIfCallbackActive()
-        let startStatus = AudioOutputUnitStart(unit)
-        lifecycle.start(status: startStatus)
-        return startStatus
+        registrationUsed = true
+        borrowed = true
+        renderCore.beginHostRendering()
+        // A failed Start can already have delivered a callback. Require the
+        // same Stop barrier even if the OS reports that Start failed.
+        requiresStop = true
+        renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+        registration?.open()
+        let status = calls.start(unit)
+        lifecycle.start(status: status)
+        if status != noErr {
+            fail(.start, status)
+            _ = reset()
+        }
+        return status
     }
 
     @discardableResult
     func stop() -> OSStatus {
-        guard let unit = outputUnit,
-              isPrepared else {
-            lifecycle.stop(status: noErr)
-            return noErr
-        }
-        recordAudioUnitLifecycleCallIfCallbackActive()
-        let status = isRunning ? AudioOutputUnitStop(unit) : noErr
-        lifecycle.stop(status: status)
+        guard !retirementRequired else { return kAudioUnitErr_CannotDoInCurrentContext }
+        guard borrowed else { return noErr }
+        let status = closeRegistration()
+        if status == noErr { returnBorrow() }
         return status
     }
 
-    func reset() {
-        if let unit = outputUnit {
-            if isRunning {
-                recordAudioUnitLifecycleCallIfCallbackActive()
-                let status = AudioOutputUnitStop(unit)
-                lifecycle.stop(status: status)
-            }
-            recordAudioUnitLifecycleCallIfCallbackActive()
-            AudioUnitUninitialize(unit)
-            recordAudioUnitLifecycleCallIfCallbackActive()
-            AudioComponentInstanceDispose(unit)
+    func closeAdmission() { registration?.close() }
+
+    private func closeRegistration() -> OSStatus {
+        closeAdmission()
+        var status = noErr
+        if requiresStop, let outputUnit {
+            renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+            status = calls.stop(outputUnit)
+            lifecycle.stop(status: status)
+            requiresStop = status != noErr
         }
+        guard status == noErr, registration?.drained != false else {
+            let failure = status != noErr ? status : kAudioUnitErr_CannotDoInCurrentContext
+            retirementRequired = true
+            fail(.stop, failure)
+            return failure
+        }
+        if registration?.overlapped == true { fail(.overlap, kAudioUnitErr_CannotDoInCurrentContext) }
+        return noErr
+    }
+
+    private func returnBorrow() {
+        if borrowed {
+            renderCore.endHostRendering()
+            borrowed = false
+        }
+    }
+
+    /// At most one Stop and one disposal attempt. Failure preserves the closed
+    /// registration, session and C state. Only a later control turn may retry.
+    @discardableResult
+    func reset() -> Bool {
+        guard let unit = outputUnit else { return true }
+        guard closeRegistration() == noErr else { return false }
+        if initialized { renderCore.recordAudioUnitLifecycleCallIfCallbackActive() }
+        let uninitialized = initialized ? calls.uninitialize(unit) : noErr
+        if uninitialized == noErr {
+            initialized = false
+            renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+        }
+        let status = uninitialized == noErr ? calls.dispose(unit) : uninitialized
+        guard status == noErr else {
+            retirementRequired = true
+            fail(.dispose, status)
+            return false
+        }
+        returnBorrow()
         outputUnit = nil
+        registration = nil
         lifecycle.reset()
+        retirementRequired = false
+        return true
     }
 
-    fileprivate func render(
-        frameCount: UInt32,
-        ioData: UnsafeMutablePointer<AudioBufferList>
-    ) -> OSStatus {
-        renderCore.render(frameCount: AVAudioFrameCount(frameCount), ioData: ioData)
+    func releaseOwner() {
+        closeAdmission()
+        session?.cancel()
+        if !endLifetime() {
+            Self.unfinished.withLock { $0.owners.append(self) }
+        }
     }
 
-    private func recordAudioUnitLifecycleCallIfCallbackActive() {
-        renderCore.recordAudioUnitLifecycleCallIfCallbackActive()
+    private func endLifetime() -> Bool {
+        guard reset() else { return false }
+        if let session {
+            renderCore.stopAll()
+            session.cancelAndWait()
+            self.session = nil
+        }
+        return true
+    }
+
+    // Only abandoned failures live here. No new unit can be created until
+    // they retire, so repeated failed Play attempts cannot accumulate owners.
+    private static func finishAbandonedUnits() -> Bool {
+        guard let batch = unfinished.withLock({ custody -> [RuntimeCMixerDefaultOutputUnitHost]? in
+            guard !custody.checking else { return nil }
+            custody.checking = true
+            defer { custody.owners = [] }
+            return custody.owners
+        }) else { return false }
+        // Device calls and the producer join must not run inside the mutex.
+        let remaining = batch.filter { !$0.endLifetime() }
+        return unfinished.withLock { custody in
+            custody.owners.append(contentsOf: remaining)
+            custody.checking = false
+            return custody.owners.isEmpty
+        }
     }
 }
 
@@ -425,8 +569,11 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     private var playbackFollowLastResolverFailureReason: String?
     private var eventCounters = RuntimeCMixerEventCounters()
     private var adapterEventPlan = RuntimeCMixerAdapterEventPlan.unavailable()
-    private var nativeLoopSession: RuntimeLoopPlanningSession?
-    private var nativeLoopControlFault: RuntimeLoopNativeHostFault?
+    private var nativeLoopSession: RuntimeLoopPlanningSession? {
+        get { coreAudioOutputHost.session }
+        set { coreAudioOutputHost.session = newValue }
+    }
+    private var retiring = false
     private var consumedAdapterEventIDs = Set<Int>()
     private var consumedAdapterEventCategories = Set<String>()
     private var plannedRuntimeFrameOffset: Int?
@@ -451,7 +598,8 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         routeLabel: String? = nil,
         startsOutputHostOnDemand: Bool = true,
         traceWriter: RuntimeCMixerTraceWriting = NoopRuntimeCMixerTraceWriter.shared,
-        runtimeMixerMetricsTraceWriter: RuntimeMixerMetricsTraceWriting = NoopRuntimeMixerMetricsTraceWriter.shared
+        runtimeMixerMetricsTraceWriter: RuntimeMixerMetricsTraceWriting = NoopRuntimeMixerMetricsTraceWriter.shared,
+        unitCalls: RuntimeCMixerUnitCalls = .init()
     ) {
         let resolvedBackend = backend.usesRuntimeCMixer ? backend : .cMixer
         self.backend = resolvedBackend
@@ -480,7 +628,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
                 sampleRate: renderCore.config.sampleRate,
                 channelCount: renderCore.config.channelCount
             ),
-            renderCore: renderCore
+            renderCore: renderCore, calls: unitCalls
         )
         logger.info(
             "Initialized CoreAudio C mixer runtime backend=\(self.backend.diagnosticName, privacy: .public) host_type=\(self.backend.runtimeOutputHostType, privacy: .public) sample_rate=\(self.renderCore.config.sampleRate, privacy: .public) channel_count=\(self.renderCore.config.channelCount, privacy: .public)"
@@ -495,6 +643,29 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         )
     }
 
+    deinit { coreAudioOutputHost.releaseOwner() }
+
+    func consumeHostFailure() -> RuntimeCMixerHostFailure? { coreAudioOutputHost.consumeFailure() }
+
+    func closeHostAdmission() { coreAudioOutputHost.closeAdmission() }
+
+    var hostRetirementPending: Bool { retiring || coreAudioOutputHost.retirementRequired }
+
+    /// A retry first disposes the *old* closed registration. Only then may
+    /// its final diagnostics, C voices, native producer and PCM owners retire.
+    func recoverHostBeforeTransport() -> Bool {
+        guard !retiring else { return false }
+        guard coreAudioOutputHost.retirementRequired else { return true }
+        retiring = true
+        defer { retiring = false }
+        guard coreAudioOutputHost.reset() else { return false }
+        isPrepared = false
+        finishStop(context: nil, reason: "host_retirement")
+        adapterEventPlan = .unavailable(sampleRate: format.sampleRate)
+        sampleTimePositionResolver = nil
+        return true
+    }
+
     var runtimeAudioBackend: RuntimeAudioBackend {
         backend
     }
@@ -506,6 +677,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     func renderForTesting(frameCount: Int) -> [Float] {
         let safeFrameCount = max(0, frameCount)
         var output = Array(repeating: Float(0), count: safeFrameCount * renderCore.config.channelCount)
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return output }
         output.withUnsafeMutableBufferPointer { buffer in
             _ = renderCore.render(into: buffer, frameCount: safeFrameCount)
         }
@@ -519,6 +691,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         runtimeFrameOffset: Int,
         plannedSongEndFrame: Int? = nil
     ) {
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return }
         _ = renderCore.configureAdapterEventSchedule(
             events,
             runtimeFrameOffset: runtimeFrameOffset,
@@ -534,6 +707,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     /// or a running render-lock holder. Lifecycle flags do not prove device progress.
     func hostProgressForTesting() -> [String: String] {
         var fields = renderCore.callbackProgressForTesting().mapValues { String($0) }
+        fields["nativeLoopHostFaulted"] = coreAudioOutputHost.registration?.overlapped == true ? "1" : "0"
         fields["hostPrepared"] = String(coreAudioOutputHost.isPrepared)
         fields["hostRunning"] = String(coreAudioOutputHost.isRunning)
         fields["lastPrepareStatus"] = String(describing: coreAudioOutputHost.lastPrepareStatus)
@@ -544,8 +718,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         return fields
     }
 
-    /// Quiesces delivery before inspecting Loop diagnostics, avoiding a diagnostic
-    /// lock holder on its running host. The test must subsequently Stop the engine.
+    /// Quiesce for final Loop diagnostics. The test must subsequently Stop the engine.
     func quiescedSnapshotForTesting() -> RuntimeCMixerRenderSnapshot {
         coreAudioOutputHost.stop()
         return renderCore.snapshot()
@@ -559,25 +732,27 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     var hasRuntimeUserLoop: Bool { nativeLoopSession != nil }
 
     func prepareRuntimeUserLoopCallbackCapacity() -> Int? {
-        coreAudioOutputHost.prepareCallbackCapacity()
+        retiring ? nil : coreAudioOutputHost.prepareCallbackCapacity()
     }
 
     func configureRuntimeUserLoop(_ session: RuntimeLoopPlanningSession,
                                   preparation: RuntimeLoopPlanningSession.Preparation) -> Bool {
-        guard preparation.channel === session.channel, preparation.scope == session.scope,
+        guard !retiring, preparation.channel === session.channel, preparation.scope == session.scope,
               preparation.scope.sampleRateBits == format.sampleRate.bitPattern, !session.isCancelled else { return false }
+        retiring = true
+        defer { retiring = false }
         let previous = nativeLoopSession
+        closeHostAdmission()
         previous?.cancel()
-        coreAudioOutputHost.stop()
+        guard coreAudioOutputHost.stop() == noErr else { return false }
         drainNativeLoopOccurrencesAfterHostStop(reason: "loop_session_replacement")
         renderCore.stopAll()
         previous?.cancelAndWait()
         nativeLoopSession = nil
         adapterEventPlan = .unavailable(sampleRate: format.sampleRate)
         sampleTimePositionResolver = nil
-        resetRuntimeAdapterEventConsumption()
+        clearConsumption()
         nativeLoopSession = session
-        nativeLoopControlFault = nil
         renderCore.configureNativeLoopDelivery(channel: session.channel, scope: session.scope,
             trackerChannelCount: preparation.trackerChannelCount, keepingAlive: session,
             recordsOccurrences: traceWriter.isEnabled || runtimeMixerMetricsTraceWriter.isEnabled)
@@ -587,8 +762,6 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func consumeRuntimeUserLoopFailure() -> RuntimeUserLoopPlaybackFailure? {
-        if let fault = nativeLoopControlFault { nativeLoopControlFault = nil; return .host(fault) }
-        if let fault = renderCore.consumeNativeLoopHostFault() { return .host(fault) }
         if let fault = renderCore.consumeNativeLoopPlanningFailure() {
             return .planning(fault, nativeLoopSession?.latestProductionFailure())
         }
@@ -620,6 +793,9 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
 
     func quiesceAndCaptureRuntimePlaybackHead() -> RuntimeCMixerPlaybackHeadCapture {
         guard hasRuntimePlaybackHead else { return .notRendered }
+        guard !retiring else { return .unavailable("output_host_did_not_quiesce") }
+        retiring = true
+        defer { retiring = false }
         guard coreAudioOutputHost.stop() == noErr, !coreAudioOutputHost.isRunning else {
             return .unavailable("output_host_did_not_quiesce")
         }
@@ -661,7 +837,10 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
 
     /// Closes the callback race before the existing transport reset can retire the generation.
     func quiesceOutputAndConsumeAdmissionFailure() -> RuntimeCMixerAdmissionFault? {
-        coreAudioOutputHost.stop()
+        guard !retiring else { return nil }
+        retiring = true
+        defer { retiring = false }
+        guard coreAudioOutputHost.stop() == noErr else { return nil }
         return renderCore.consumeAdmissionFault()
     }
 
@@ -685,6 +864,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func configureRuntimeAdapterEventPlan(_ plan: RuntimeCMixerAdapterEventPlan, generationMS: Double?, timingSession _: PlaybackTimingTraceSession?) {
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return }
         adapterEventPlan = plan
         sampleTimePositionResolver = plan.plan.map(PlaybackSongSampleTimePositionResolver.init(plan:))
 #if DEBUG
@@ -705,6 +885,11 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func resetRuntimeAdapterEventConsumption() {
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return }
+        clearConsumption()
+    }
+
+    private func clearConsumption() {
         consumedAdapterEventIDs.removeAll()
         consumedAdapterEventCategories.removeAll()
         eventCounters.consumedPlannedEventCount = 0
@@ -732,6 +917,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         patternLoopRange: PlaybackPatternLoopRange?,
         timingSession: PlaybackTimingTraceSession?
     ) {
+        guard !retiring, !coreAudioOutputHost.retirementRequired else { return }
         if let session = nativeLoopSession {
             // Refill and admission have no MainActor dependency. Main only starts
             // the established output host after both initial slots are prepared.
@@ -739,7 +925,6 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
             session.startProduction(nativeFrame: { [weak core] in core?.realtimeCurrentFrame },
                 nativeQuantum: { [weak core] in core?.nativeLoopObservedCallbackFrames })
             if startsOutputHostOnDemand, !startEngineIfNeeded() {
-                nativeLoopControlFault = .init(scope: session.scope, lastPublishedNativeFrame: renderCore.realtimeCurrentFrame)
                 session.cancel()
             }
             return
@@ -792,7 +977,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         patternLoopRange: PlaybackPatternLoopRange?,
         timingSession: PlaybackTimingTraceSession?
     ) {
-        guard !adapterEventScheduleConfigured else {
+        guard !adapterEventScheduleConfigured, coreAudioOutputHost.permitsMutation else {
             return
         }
         let snapshot = renderCore.snapshot()
@@ -1336,7 +1521,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     /// Reads fixed native capsules only after host stop, before Core reset destroys
     /// their ring. This never changes the legacy raw-unique-ID counter or source IDs.
     private func drainNativeLoopOccurrencesAfterHostStop(reason: String) {
-        guard let session = nativeLoopSession, !coreAudioOutputHost.isRunning,
+        guard let session = nativeLoopSession, coreAudioOutputHost.permitsMutation,
               traceWriter.isEnabled || runtimeMixerMetricsTraceWriter.isEnabled else { return }
         let finite = session.scope.transportKind == .finiteSong
         let drained = renderCore.drainNativeLoopOccurrences()
@@ -1387,9 +1572,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     private func drainAppliedRuntimeAdapterEvents(drainAllAvailable: Bool = false) {
-        guard !coreAudioOutputHost.isRunning else {
-            return
-        }
+        guard coreAudioOutputHost.permitsMutation else { return }
         repeat {
             let diagnostics = renderCore.drainAppliedAdapterEventDiagnostics()
             guard !diagnostics.isEmpty else {
@@ -1571,9 +1754,11 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func trigger(_ request: AudioVoiceRequest, context: AudioRuntimeTraceContext?) {
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return }
         drainAppliedRuntimeAdapterEvents()
         if startsOutputHostOnDemand {
             prepareIfNeeded()
+            guard coreAudioOutputHost.permitsMutation else { return }
         }
         let fallbackReason = recordSimpleRuntimeFallbackIfNeeded()
         let source: PlaybackPosition? = context.flatMap {
@@ -1641,6 +1826,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func update(channel: Int, controls: AudioChannelControls, context: AudioRuntimeTraceContext?) {
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return }
         drainAppliedRuntimeAdapterEvents()
         let fallbackReason = recordSimpleRuntimeFallbackIfNeeded()
         let result = renderCore.updateWithDiagnostics(channel: channel, controls: controls, context: context)
@@ -1725,6 +1911,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func stop(channel: Int, context: AudioRuntimeTraceContext?) {
+        guard !retiring, coreAudioOutputHost.permitsMutation else { return }
         drainAppliedRuntimeAdapterEvents()
         let result = renderCore.stopChannelWithDiagnostics(channel, reason: "channel_stop")
         eventCounters.stopChannelCount &+= 1
@@ -1745,9 +1932,17 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func stopAll(context: AudioRuntimeTraceContext?, reason: String) {
+        guard !retiring else { return }
+        retiring = true
+        defer { retiring = false }
+        closeHostAdmission()
+        nativeLoopSession?.cancel()
+        guard coreAudioOutputHost.stop() == noErr else { return }
+        finishStop(context: context, reason: reason)
+    }
+
+    private func finishStop(context: AudioRuntimeTraceContext?, reason: String) {
         let loopSession = nativeLoopSession
-        loopSession?.cancel()
-        coreAudioOutputHost.stop()
         drainAppliedRuntimeAdapterEvents(drainAllAvailable: true)
         drainNativeLoopOccurrencesAfterHostStop(reason: reason)
         let result = renderCore.stopAllWithDiagnostics(reason: reason)
@@ -1773,7 +1968,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         )
         recordRuntimeMixerMetricsSummary(reason: result.reason, snapshot: result.snapshotBefore)
         finishRuntimeCaptureIfNeeded(reason: reason)
-        resetRuntimeAdapterEventConsumption()
+        clearConsumption()
     }
 
     func recordTransition(
@@ -1782,7 +1977,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         phase: String,
         reason: String
     ) {
-        if coreAudioOutputHost.isRunning {
+        if !coreAudioOutputHost.permitsMutation {
             recordRunningRuntimeTransition(
                 previousContext: previousContext,
                 context: context,
@@ -1891,7 +2086,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
         } else if duplicateSuppressed {
             playbackFollowDroppedCount &+= 1
         }
-        if coreAudioOutputHost.isRunning {
+        if !coreAudioOutputHost.permitsMutation {
             recordRuntimeEventWithoutRenderSnapshot(
                 action: "playback_follow_position_published",
                 context: timerContext,
@@ -1943,9 +2138,13 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     func reset() {
-        drainAppliedRuntimeAdapterEvents()
-        stopAll()
-        coreAudioOutputHost.reset()
+        guard !retiring else { return }
+        retiring = true
+        defer { retiring = false }
+        closeHostAdmission()
+        nativeLoopSession?.cancel()
+        guard !coreAudioOutputHost.retirementRequired, coreAudioOutputHost.reset() else { return }
+        finishStop(context: nil, reason: "transport_stop_all")
         isPrepared = false
         recordRuntimeEvent(
             action: "backend_reset",
@@ -1959,7 +2158,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     private func prepareIfNeeded() {
-        guard !isPrepared else {
+        guard !isPrepared, coreAudioOutputHost.permitsMutation else {
             return
         }
         let status = coreAudioOutputHost.prepare()
@@ -1977,18 +2176,19 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     private func startEngineIfNeeded() -> Bool {
-        guard !coreAudioOutputHost.isRunning else {
-            return true
-        }
-        // Loop's first callback must never contend with a post-start diagnostic snapshot.
-        let loopStartupSnapshot = nativeLoopSession == nil ? nil : renderCore.snapshot()
+        guard !coreAudioOutputHost.retirementRequired else { return false }
+        guard !coreAudioOutputHost.isRunning else { return true }
+        retiring = true
+        defer { retiring = false }
+        let startupSnapshot = renderCore.snapshot()
         let status = coreAudioOutputHost.start()
         guard status == noErr else {
             logger.error(
                 "CoreAudio C mixer output unit start succeeded=false status=\(status, privacy: .public)"
             )
+            isPrepared = coreAudioOutputHost.isPrepared
+            guard coreAudioOutputHost.permitsMutation else { return false }
             if nativeLoopSession != nil {
-                coreAudioOutputHost.stop()
                 drainNativeLoopOccurrencesAfterHostStop(reason: "output_host_start_failed")
             }
             renderCore.stopAll()
@@ -2011,7 +2211,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
             action: "backend_start",
             context: nil,
             targetScope: "none",
-            snapshot: loopStartupSnapshot ?? renderCore.snapshot(),
+            snapshot: startupSnapshot,
             succeeded: true,
             reason: "runtime_c_mixer_coreaudio_output_unit_started"
         )
@@ -2019,7 +2219,7 @@ final class RuntimeCMixerAudioEngine: PlaybackAudioOutput, PlaybackAudioBackendP
     }
 
     private func finishRuntimeCaptureIfNeeded(reason: String) {
-        guard let capture = renderCore.captureBlockSnapshotForWriting() else {
+        guard coreAudioOutputHost.permitsMutation, let capture = renderCore.captureBlockSnapshotForWriting() else {
             return
         }
         let captureAction: String

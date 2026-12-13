@@ -811,6 +811,7 @@ final class PlaybackEngine: PlaybackTransport {
     var positionDidChange: ((PlaybackPosition) -> Void)?
     var playbackDidStop: (() -> Void)?
     var playbackDidFail: ((RuntimeCMixerAdmissionFault) -> Void)?
+    var playbackHostDidFail: ((RuntimeCMixerHostFailure) -> Void)?
     var userLoopPlaybackDidFail: ((RuntimeUserLoopPlaybackFailure) -> Void)?
     var runtimeAdapterPlanDidUpdate: (() -> Void)?
     var playbackPreparationDidChange: (() -> Void)?
@@ -912,7 +913,9 @@ final class PlaybackEngine: PlaybackTransport {
         cancelEditablePatternLoopRefresh(reason: "load_invalidation")
         let wasPlaying = state.isPlaying
         let stopStart = timingSession?.beginPhase()
+        let loadIntent = preparationControlIntent + 1
         stop(notify: false, resetAudio: true)
+        guard preparationControlIntent == loadIntent else { return }
         timingSession?.recordPhase(
             "playback_engine_stop_for_load",
             startedAt: stopStart,
@@ -1030,7 +1033,7 @@ final class PlaybackEngine: PlaybackTransport {
                      timingSession: PlaybackTimingTraceSession?,
                      admissionIsCurrent: @escaping @MainActor () -> Bool = { true },
                      completion: @escaping @MainActor (Bool) -> Void) {
-        guard !state.isPlaying else { completion(false); return }
+        guard !state.isPlaying, recoverOutputBeforePlay() else { completion(false); return }
         if let previous = pendingPlay {
             preparationControlIntent += 1
             let cancellationIntent = preparationControlIntent
@@ -1118,7 +1121,17 @@ final class PlaybackEngine: PlaybackTransport {
         pendingPlay.completion(started)
     }
 
+    /// A previous failed Stop owns the entire render generation until its
+    /// registration has been closed, drained and disposed on the control side.
+    private func recoverOutputBeforePlay() -> Bool {
+        guard let output = audioEngine as? RuntimeCMixerAudioEngine else { return true }
+        let intent = preparationControlIntent
+        let ready = output.recoverHostBeforeTransport()
+        return ready && intent == preparationControlIntent
+    }
+
     func playCurrentPatternLoop(from context: PlaybackStartContext?, timingSession: PlaybackTimingTraceSession?) {
+        guard recoverOutputBeforePlay() else { return }
         guard !state.isPlaying else {
             timingSession?.recordPhase(
                 "playback_engine_play_current_pattern_ignored_already_playing",
@@ -1212,12 +1225,14 @@ final class PlaybackEngine: PlaybackTransport {
             logger.debug("Ignoring play request because playback is already active")
             return
         }
+        guard recoverOutputBeforePlay() else { return }
         if (audioEngine as? RuntimeCMixerUserLoopConsuming)?.hasRuntimeUserLoop == true {
             // A synchronous observer may replace a start before transport publishes
             // playing. Quiesce that installed generation before creating the new one.
             let replacementIntent = preparationControlIntent + 1
             stop(notify: false, resetAudio: false, reason: "loop_start_superseded")
-            guard preparationControlIntent == replacementIntent, !state.isPlaying else { return }
+            guard preparationControlIntent == replacementIntent, !state.isPlaying,
+                  (audioEngine as? RuntimeCMixerUserLoopConsuming)?.hasRuntimeUserLoop != true else { return }
         }
         guard let song else {
             let stopStart = timingSession?.beginPhase()
@@ -1343,12 +1358,14 @@ final class PlaybackEngine: PlaybackTransport {
         autoplay: Bool? = nil,
         timingSession: PlaybackTimingTraceSession? = nil
     ) -> PlaybackPosition? {
+        guard recoverOutputBeforePlay() else { return nil }
         adoptUserLoopRefresh(from: userLoopPreparationSession)
         guard var song = self.song,
               var resolvedStart = resolveDebugStart(request, in: song) else {
             return nil
         }
         let retiringUserLoopSession = userLoopPreparationSession
+        (audioEngine as? RuntimeCMixerAudioEngine)?.closeHostAdmission()
         let shouldPlay = autoplay ?? state.isPlaying
         let executedLoop = intendsExecutedUserLoop && supportsExecutedUserLoop
         if executedLoop {
@@ -1362,6 +1379,11 @@ final class PlaybackEngine: PlaybackTransport {
         let quiescenceIntent = preparationControlIntent
         stopAllAudio(context: runtimeTraceContext(at: currentPosition, tickInRow: tickState.tickInRow, channelIndex: nil), reason: "debug_seek")
         guard preparationControlIntent == quiescenceIntent else { return currentPosition }
+        if let failure = (audioEngine as? RuntimeCMixerAudioEngine)?.consumeHostFailure() {
+            stop(action: .stop, reason: "runtime_output_host_failure")
+            if preparationControlIntent == quiescenceIntent + 1 { playbackHostDidFail?(failure) }
+            return currentPosition
+        }
         adoptUserLoopRefresh(from: retiringUserLoopSession)
         if let admitted = self.song, let selected = resolveDebugStart(request, in: admitted) {
             song = admitted; resolvedStart = selected
@@ -1456,6 +1478,7 @@ final class PlaybackEngine: PlaybackTransport {
         preparationTransportEpoch += 1
         preparationControlIntent += 1
         let stopAdmissionIntent = preparationControlIntent
+        (audioEngine as? RuntimeCMixerAudioEngine)?.closeHostAdmission()
         cancelRuntimeAdapterPlanPrewarm(reason: "transport_stop")
         cancelEditablePatternLoopRefresh(reason: "transport_stop")
         let retiringUserLoopSession = userLoopPreparationSession
@@ -1501,6 +1524,7 @@ final class PlaybackEngine: PlaybackTransport {
             )
         }
         guard preparationControlIntent == stopAdmissionIntent else { return }
+        let hostFailure = (audioEngine as? RuntimeCMixerAudioEngine)?.consumeHostFailure()
         adoptUserLoopRefresh(from: retiringUserLoopSession)
         tickState.reset()
         currentPosition = preservedPosition
@@ -1539,6 +1563,7 @@ final class PlaybackEngine: PlaybackTransport {
             playbackDidStop?()
         }
         if let finalAdmissionFault { playbackDidFail?(finalAdmissionFault) }
+        if let hostFailure, preparationControlIntent == stopAdmissionIntent { playbackHostDidFail?(hostFailure) }
     }
 
     func pause() {
@@ -1551,6 +1576,7 @@ final class PlaybackEngine: PlaybackTransport {
         preparationControlIntent += 1
         let retiringUserLoopSession = userLoopPreparationSession
         let pauseIntent = preparationControlIntent
+        (audioEngine as? RuntimeCMixerAudioEngine)?.closeHostAdmission()
         cancelUserLoopPreparation()
         timer?.invalidate()
         timer = nil
@@ -1560,6 +1586,7 @@ final class PlaybackEngine: PlaybackTransport {
             tickInRow: capturedHead?.follow.tickInRow ?? tickState.tickInRow, channelIndex: nil,
             timingOverride: capturedHead?.timing), reason: "transport_pause")
         guard preparationControlIntent == pauseIntent else { return }
+        let hostFailure = (audioEngine as? RuntimeCMixerAudioEngine)?.consumeHostFailure()
         adoptUserLoopRefresh(from: retiringUserLoopSession)
         var context = state.context
         if let capturedHead { adoptRuntimePlaybackHead(capturedHead) }
@@ -1574,6 +1601,11 @@ final class PlaybackEngine: PlaybackTransport {
                 patternIndex: resumePosition.patternIndex, row: resumePosition.rowIndex)
         }
         apply(action: .pause, nextState: PlaybackState(mode: .paused, context: context))
+        guard preparationControlIntent == pauseIntent else { return }
+        if let hostFailure {
+            playbackHostDidFail?(hostFailure)
+            guard preparationControlIntent == pauseIntent else { return }
+        }
         if let capturedHead {
             publishPlaybackFollowPosition(capturedHead.follow, timerPosition: capturedHead.follow.position,
                 timerTickInRow: capturedHead.follow.tickInRow, notifyDuplicatePositions: false)
@@ -1811,6 +1843,9 @@ final class PlaybackEngine: PlaybackTransport {
             }
         } else { diagnostics = nil }
         let rate = audioEngine.audioBufferSampleRate
+        // A failed retirement was already surfaced for the old registration.
+        // Speculative load/navigation must neither retry nor raise a second alert.
+        guard (audioEngine as? RuntimeCMixerAudioEngine)?.hostRetirementPending != true else { return nil }
         guard let callbackCapacity = (audioEngine as? RuntimeCMixerUserLoopConsuming)?
             .prepareRuntimeUserLoopCallbackCapacity() else {
             userLoopPlaybackDidFail?(.host(.init(scope: scope, lastPublishedNativeFrame: 0)))
@@ -2334,6 +2369,12 @@ final class PlaybackEngine: PlaybackTransport {
 
     /// Services faults on the existing main cadence, independently of tracing and follow publication.
     private func serviceRuntimeCMixerAdmissionFailure() -> Bool {
+        if let failure = (audioEngine as? RuntimeCMixerAudioEngine)?.consumeHostFailure() {
+            let intent = preparationControlIntent + 1
+            stop(action: .stop, reason: "runtime_output_host_failure")
+            if preparationControlIntent == intent { playbackHostDidFail?(failure) }
+            return true
+        }
         guard !serviceUserLoopRefresh() else { return true }
         if let native = audioEngine as? RuntimeCMixerUserLoopConsuming, native.hasRuntimeUserLoop,
            let fault = native.consumeRuntimeUserLoopFailure() {

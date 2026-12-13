@@ -101,8 +101,8 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   acceptance through merged #574. Its performance exception expired at merge.
   The three registered limits apply to the planning repair and to the integrated
   release candidate. The public study's separate 102-coordinate one-LSB sum-order
-  residual retains its exact scope; canonical arithmetic and real-time cost
-  disposition belongs to engineering hardening and the final audit. See the
+  residual retains its exact scope through Wave C. Accumulation order stays
+  unchanged. No other coordinates, modes or rates gain a tolerance. See the
   [tail contract](design/xm-reset-output-ramp.md#finite-post-song-envelope-targets).
 - During an uninterrupted planning pass, consecutive empty cells on each channel
   share one immutable control snapshot. Each occurrence keeps its position and
@@ -127,8 +127,9 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   Large immutable note-trigger payloads are indirect, and semantic publication
   runs share category storage; neither change alters event values or PCM ownership.
 - Runtime queues reuse immutable adapter-event storage through lightweight
-  ordered references. Queue replacement/reset keeps references and their storage
-  together under the existing render lock, including pattern-loop iterations.
+  ordered references. Each registration has one admitted render owner.
+  Inspection reads completed snapshots. Queue replacement and reset require
+  host quiescence, including across pattern-loop iterations.
 - Fine/extra-fine source eligibility builds one planning-only scalar pitch/cut
   index per adapted plan. Source-event identities remain generation keys;
   strict-before position lookups reuse the existing lifetime predicate without
@@ -722,9 +723,11 @@ and normalization details.
 
 This accepted item retains a separate focused contract:
 
-- `VTX-D1-001` — CoreAudio callback real-time safety: the render callback still
-  performs allocation/copy and other work that must move outside the real-time
-  boundary.
+- `VTX-D1-001` remains **PARTIAL** pending submitted-head qualification and
+  musical acceptance. The [song callback](design/song-callback-ownership.md)
+  uses prepared sample ownership, bounded observations and registration-scoped
+  retirement. Isolated audition, strict idle/cold validation and #566 retain
+  separate owners.
 
 This is post-alpha correctness debt, not a reason to reopen alpha.2.
 Documentation/context authority and diagnostic-tool consolidation are complete.

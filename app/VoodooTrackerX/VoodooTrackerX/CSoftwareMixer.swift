@@ -17,7 +17,7 @@ struct CSoftwareMixerPreparedLoopBirth: @unchecked Sendable {
     let playbackStep: Double
     let volumeEnvelope: UnsafePointer<VTXCMixerEnvelope>?
     let panEnvelope: UnsafePointer<VTXCMixerEnvelope>?
-    let absoluteKeyOffFrame: UInt64?
+    var absoluteKeyOffFrame: UInt64?
     let fadeoutFrameDecrement: Float
     let sourceOnsetElapsedFrames: UInt32
 }
@@ -64,8 +64,8 @@ private final class CSoftwareMixerPreparedLoopEnvelope {
 final class CSoftwareMixerPreparedLoopBirthStorage: @unchecked Sendable {
     let birth: CSoftwareMixerPreparedLoopBirth
     private let cache: CSoftwareMixerSharedSamplePayloadCache
-    private let volumeEnvelope: CSoftwareMixerPreparedLoopEnvelope
-    private let panEnvelope: CSoftwareMixerPreparedLoopEnvelope
+    private let volumeEnvelope: CSoftwareMixerPreparedLoopEnvelope?
+    private let panEnvelope: CSoftwareMixerPreparedLoopEnvelope?
 
     init?(cache: CSoftwareMixerSharedSamplePayloadCache, sample: MixerSampleBuffer,
           gain: Float = 1, pan: Float = 0, playbackStep: Double = 1,
@@ -77,8 +77,8 @@ final class CSoftwareMixerPreparedLoopBirthStorage: @unchecked Sendable {
               absoluteKeyOffFrame.map({ $0 >= 0 }) ?? true,
               let acquired = cache.acquirePayload(for: sample) else { return nil }
         let selectedLoop = loop.sanitized(sampleFrameCount: sample.frameCount)
-        let preparedVolume = CSoftwareMixerPreparedLoopEnvelope(volumeEnvelope)
-        let preparedPan = CSoftwareMixerPreparedLoopEnvelope(panEnvelope)
+        let preparedVolume = volumeEnvelope.map { CSoftwareMixerPreparedLoopEnvelope($0) }
+        let preparedPan = panEnvelope.map { CSoftwareMixerPreparedLoopEnvelope($0) }
         self.cache = cache
         self.volumeEnvelope = preparedVolume
         self.panEnvelope = preparedPan
@@ -87,7 +87,7 @@ final class CSoftwareMixerPreparedLoopBirthStorage: @unchecked Sendable {
                 (selectedLoop.mode == .pingPong ? VTX_C_MIXER_LOOP_PING_PONG : VTX_C_MIXER_LOOP_NONE),
             loopStartFrame: UInt32(selectedLoop.startFrame), loopEndFrame: UInt32(selectedLoop.endFrame),
             initialSourceFrame: UInt32(initialSourceFrame), gain: gain, pan: pan, playbackStep: playbackStep,
-            volumeEnvelope: preparedVolume.pointer, panEnvelope: preparedPan.pointer,
+            volumeEnvelope: preparedVolume?.pointer, panEnvelope: preparedPan?.pointer,
             absoluteKeyOffFrame: absoluteKeyOffFrame.map { UInt64($0) },
             fadeoutFrameDecrement: fadeoutFrameDecrement.isFinite ? fadeoutFrameDecrement : 0,
             sourceOnsetElapsedFrames: 0)
@@ -277,7 +277,7 @@ struct CSoftwareMixerSamplePayloadUploadDiagnostics: Equatable {
     }
 }
 
-/// Owns immutable C payload copies for one explicit offline render session.
+/// Owns immutable C payload copies for one render session or runtime generation.
 final class CSoftwareMixerSharedSamplePayloadCache {
     // PCM values retain only the Swift storage identity used as the key; C owns separate copies.
     private var entries = [CSoftwareMixerSamplePayloadIdentity: (pcm: [Float], payload: OpaquePointer)]()
@@ -325,6 +325,23 @@ final class CSoftwareMixerSharedSamplePayloadCache {
         precondition(vtx_c_mixer_shared_sample_payload_destroy(entry.payload, nil) == VTX_C_MIXER_STATUS_OK)
         entries.removeValue(forKey: identity)
     }
+
+    /// Quiescent control only. A replaced schedule may still have sounding or retiring voices.
+    func discardUnusedPayloads() {
+        var live = [CSoftwareMixerSamplePayloadIdentity: (pcm: [Float], payload: OpaquePointer)]()
+        for (key, entry) in entries {
+            var counters = VTXCMixerSharedSamplePayloadDiagnostics()
+            precondition(vtx_c_mixer_shared_sample_payload_get_diagnostics(entry.payload, &counters) == VTX_C_MIXER_STATUS_OK)
+            if counters.active_voice_reference_count != 0 {
+                live[key] = entry
+            } else {
+                precondition(vtx_c_mixer_shared_sample_payload_destroy(entry.payload, nil) == VTX_C_MIXER_STATUS_OK)
+            }
+        }
+        entries = live
+    }
+
+    var payloadCount: Int { entries.count }
 }
 
 struct CSoftwareMixerVoiceDiagnostic: Equatable {
@@ -485,6 +502,10 @@ final class CSoftwareMixer {
     private let state: UnsafeMutablePointer<VTXCMixerState>
     private let samplePayloadUploadMode: CSoftwareMixerSamplePayloadUploadMode
     private let sharedSamplePayloadCache: CSoftwareMixerSharedSamplePayloadCache?
+    // Drop C voice references in deinit before either cache is destroyed. Immediate control
+    // must never reclaim a prepared payload whose scheduled birth is still in the future.
+    private(set) lazy var adapterPayloads = CSoftwareMixerSharedSamplePayloadCache()
+    private lazy var immediatePayloads = CSoftwareMixerSharedSamplePayloadCache()
     private let recordsSamplePayloadUploads: Bool
     private var storedSamplePayloadUploadDiagnostics = CSoftwareMixerSamplePayloadUploadDiagnostics.zero
     private(set) var config: MixerRenderConfig
@@ -722,7 +743,33 @@ final class CSoftwareMixer {
         return CSoftwareMixerVoiceAdmissionResult(nativeStatus: status, voiceIndex: voiceIndex)
     }
 
-    /// Adds one prevalidated Loop birth without PCM copy, cache lookup or envelope preparation.
+    /// Immediate controls prepare off audio. A later callback can retire these voices without freeing PCM.
+    func prepareImmediateRuntimeBirth(sample: MixerSampleBuffer, gain: Float, pan: Float,
+        playbackStep: Double, loop: MixerSampleLoop, initialSourceFrame: Int,
+        volumeEnvelope: MixerEnvelope? = nil, panEnvelope: MixerEnvelope? = nil,
+        fadeoutFrameDecrement: Float = 0) -> CSoftwareMixerPreparedLoopBirthStorage? {
+        immediatePayloads.discardUnusedPayloads()
+        return .init(cache: immediatePayloads, sample: sample, gain: gain, pan: pan, playbackStep: playbackStep,
+            loop: loop, initialSourceFrame: max(0, initialSourceFrame), volumeEnvelope: volumeEnvelope,
+            panEnvelope: panEnvelope, fadeoutFrameDecrement: fadeoutFrameDecrement)
+    }
+
+    /// Admits a control-thread voice with the same shared lifetime as prepared song voices.
+    func addImmediateRuntimeVoice(sample: MixerSampleBuffer, gain: Float, pan: Float,
+        playbackStep: Double, loop: MixerSampleLoop, initialSourceFrame: Int) -> CSoftwareMixerVoiceAdmissionResult {
+        guard let owner = prepareImmediateRuntimeBirth(sample: sample, gain: gain, pan: pan,
+            playbackStep: playbackStep, loop: loop, initialSourceFrame: initialSourceFrame)
+        else { return .init(nativeStatus: VTX_C_MIXER_STATUS_INVALID_ARGUMENT, voiceIndex: 0) }
+        return addPreparedLoopVoice(owner.birth)
+    }
+
+    /// Quiescent control only, after invalidating scheduled descriptors or clearing native voices.
+    func retireRuntimePayloads() {
+        adapterPayloads.discardUnusedPayloads()
+        immediatePayloads.discardUnusedPayloads()
+    }
+
+    /// Adds one prevalidated birth without PCM copy, cache lookup or envelope preparation.
     /// All pointer owners stay pinned; old native sources/cursors are unaffected by this call.
     @discardableResult
     func addPreparedLoopVoice(_ birth: CSoftwareMixerPreparedLoopBirth) -> CSoftwareMixerVoiceAdmissionResult {
@@ -1258,6 +1305,18 @@ final class CSoftwareMixer {
             )
         }
         return CSoftwareMixerVoiceStateUpdateResult(wasAccepted: true, rejectionReason: nil)
+    }
+
+    /// Runtime has already applied every command at its C frame. No offline
+    /// timelines or reconfigurable Swift mixer properties enter the callback.
+    func renderRuntime(into output: UnsafeMutableBufferPointer<Float>, frames: Int) {
+        precondition(frames > 0 && output.count >= frames * Int(state.pointee.config.channel_count))
+        Self.requireOK(vtx_c_mixer_render(state, output.baseAddress, UInt32(frames)))
+    }
+
+    /// Retires shared voice references. The control owner still pins every payload.
+    func clearRuntimeVoices() {
+        Self.requireOK(vtx_c_mixer_clear_voices(state))
     }
 
     /// Removes all loaded C-backed voices so subsequent renders produce silence.

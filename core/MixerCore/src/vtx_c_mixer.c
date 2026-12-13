@@ -864,7 +864,7 @@ static void vtx_c_mixer_release_voice(VTXCMixerVoice *voice) {
         if (voice->shared_sample_payload->diagnostics.active_voice_reference_count > 0u) {
             voice->shared_sample_payload->diagnostics.active_voice_reference_count--;
         }
-    } else {
+    } else if (voice->sample_pcm != NULL) {
         free(voice->sample_pcm);
     }
     memset(voice, 0, sizeof(*voice));

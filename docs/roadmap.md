@@ -185,10 +185,11 @@ bounded contracts; they do not establish full command or audible parity.
   planning, 1,000 ms first Play API and 2,333 ms heavy planning p50 gates apply
   on this PR and again on the exact integrated release candidate.
   Remaining hardening, composition readiness and the comprehensive cross-family
-  audit/integrated release qualification follow. The separate exact-scope
-  one-LSB study residual requires bounded canonical arithmetic/order and real-time
-  cost disposition in hardening and the final audit, owned by Gregory with Codex
-  execution. A5 coverage belongs to that final audit, not a separate workstream.
+  audit/integrated release qualification follow. Retain the exact
+  [102-coordinate one-LSB study exception](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
+  and existing accumulation order through Wave C. Gregory owns acceptance of
+  broader host/offline mode and rate evidence in the final audit, with Codex
+  execution. A5 coverage belongs to that audit.
   These gates precede an immutable candidate/tag; release/freeze stay HOLD.
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
@@ -208,9 +209,11 @@ bounded contracts; they do not establish full command or audible parity.
   the same authority reconciliation; their editing capabilities remain shipped.
 - Extend private-corpus metadata/inventory tooling for useful prioritization,
   with explicit local inputs and public-safe reporting.
-- Close remaining CoreAudio callback real-time safety debt (`VTX-D1-001`) after
-  effect-semantic closure, as a separate focused contract preserving playback
-  and the current host.
+- **PARTIAL** — [CoreAudio song callback ownership](design/song-callback-ownership.md)
+  (`VTX-D1-001`). Closure requires callback and registered performance evidence,
+  submitted-head checks, physical admission and Gregory's musical acceptance.
+  Isolated audition declicking follows separately. Strict idle/cold qualification
+  and #566 retain their own gate. Wave C owns the exact public-study exception.
 - Rerun the final closure matrix and pass the composition, playback, listening,
   and performance release gate; then establish the effects/backend freeze.
 

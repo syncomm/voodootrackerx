@@ -283,11 +283,11 @@ Broader whole-runtime and mode/rate qualification remains **OPEN**; this narrow
 policy grants no general one-LSB allowance, fitted gain/time correction or
 universal FT2/host PCM-equality claim. G40 remains open before backend freeze.
 
-This residual is separate from finite-tail closure. Engineering hardening and
-the final cross-family audit own its bounded canonical arithmetic/order and
-real-time cost disposition, with Gregory responsible for acceptance and Codex
-for execution. The exact regression and comparison scope remain mandatory;
-this tail repair changes neither C summation order nor its numerical policy.
+This residual is separate from finite-tail closure. Retain the existing C
+summation order and exact 102-coordinate regression through Wave C. Reordering
+would change mixer arithmetic beyond the measured comparison and add work to
+the callback. Gregory owns acceptance of the broader host/offline mode and
+rate evidence in the final cross-family audit, with Codex execution.
 
 ### G06 panning-envelope factor
 

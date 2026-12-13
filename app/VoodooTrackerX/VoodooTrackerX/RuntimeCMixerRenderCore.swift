@@ -192,9 +192,17 @@ struct RuntimeCMixerRenderSnapshot: Equatable {
     let lastOutputRMS: Float
     let outputDiscontinuityThreshold: Float
     let outputDiscontinuityCount: UInt64
-    let outputDiscontinuityThresholdCounts: [RuntimeCMixerDiscontinuityThresholdCount]
+    let count025: UInt64
+    let count035: UInt64
+    let count050: UInt64
+    // Materialize presentation arrays only when a control-side consumer asks for them.
+    var outputDiscontinuityThresholdCounts: [RuntimeCMixerDiscontinuityThresholdCount] {
+        [.init(threshold: 0.25, count: count025), .init(threshold: 0.35, count: count035),
+         .init(threshold: 0.50, count: count050), .init(threshold: outputDiscontinuityThreshold, count: outputDiscontinuityCount)]
+    }
     let maxOutputAdjacentSampleJump: Float
-    let topOutputAdjacentSampleJumps: [RuntimeCMixerTopOutputSampleJump]
+    let topOutputAdjacentSampleJumpsStorage: RuntimeCMixerFixedTopDiagnostics<RuntimeCMixerTopOutputSampleJump>
+    var topOutputAdjacentSampleJumps: [RuntimeCMixerTopOutputSampleJump] { topOutputAdjacentSampleJumpsStorage.values }
     let lastOutputDiscontinuitySampleJump: Float?
     let lastOutputDiscontinuityCallbackIndex: UInt64?
     let lastOutputDiscontinuityRuntimeFrame: UInt64?
@@ -202,7 +210,8 @@ struct RuntimeCMixerRenderSnapshot: Equatable {
     let lastOutputDiscontinuityChannelIndex: Int?
     let outputPeakWarningThreshold: Float
     let outputPeakWarningSampleCount: UInt64
-    let topOutputPeaks: [RuntimeCMixerTopOutputPeak]
+    let topOutputPeaksStorage: RuntimeCMixerFixedTopDiagnostics<RuntimeCMixerTopOutputPeak>
+    var topOutputPeaks: [RuntimeCMixerTopOutputPeak] { topOutputPeaksStorage.values }
     let overrangeSampleCount: UInt64
     let clippingSampleCount: UInt64
     let clippingDetected: Bool
@@ -472,13 +481,60 @@ private struct RuntimeCMixerBurstRenderState: Equatable {
     let rampDownCompletionCount: UInt64
 }
 
+/// These are the only replacement facts that cannot be recovered from the
+/// trigger itself. Keep large snapshots out of nested results on a worker stack.
+private struct RuntimeCMixerReplacementRamp: Equatable {
+    let channel: Int
+    let rampedVoiceCount: Int
+    let frames: Int
+    let oldVoice: RuntimeCMixerReplacementVoiceState?
+    let rampStart: RuntimeCMixerReplacementVoiceState?
+    let gainPanApplied: Bool?
+    let stepApplied: Bool?
+}
+
 struct RuntimeCMixerTriggerResult: Equatable {
     let succeeded: Bool
     let reason: String?
     let newVoiceIndex: Int?
     let snapshotBefore: RuntimeCMixerRenderSnapshot
     let snapshotAfter: RuntimeCMixerRenderSnapshot
-    let channelStopBeforeAdd: RuntimeCMixerChannelStopResult?
+    fileprivate let replacement: RuntimeCMixerReplacementRamp?
+
+    fileprivate init(failure: String?, at snapshot: RuntimeCMixerRenderSnapshot) {
+        succeeded = false
+        reason = failure
+        newVoiceIndex = nil
+        snapshotBefore = snapshot
+        snapshotAfter = snapshot
+        replacement = nil
+    }
+
+    fileprivate init(voice: Int, before: RuntimeCMixerRenderSnapshot, after: RuntimeCMixerRenderSnapshot,
+                     replacement: RuntimeCMixerReplacementRamp?) {
+        succeeded = true
+        reason = nil
+        newVoiceIndex = voice
+        snapshotBefore = before
+        snapshotAfter = after
+        self.replacement = replacement
+    }
+
+    /// Expand the tracing receipt only on the reader side. The replacement
+    /// and its new voice share one pair of before/after observations.
+    var channelStopBeforeAdd: RuntimeCMixerChannelStopResult? {
+        guard let ramp = replacement else { return nil }
+        return RuntimeCMixerChannelStopResult(
+            channel: ramp.channel, stoppedVoiceCount: 0, rampedVoiceCount: ramp.rampedVoiceCount,
+            replacementRampFrames: ramp.frames, replacementVoicesOverlap: true,
+            replacementOldVoiceState: ramp.oldVoice, replacementRampStartState: ramp.rampStart,
+            replacementRampTargetGain: ramp.rampStart?.gainRampTarget,
+            replacementNewVoiceIndex: newVoiceIndex, replacementNewVoiceChannelTag: ramp.channel,
+            replacementGainPanAppliedBeforeRamp: ramp.gainPanApplied, replacementStepAppliedBeforeRamp: ramp.stepApplied,
+            replacementKeyOffAppliedBeforeRamp: ramp.rampStart.map { !$0.keyOn },
+            replacementFadeoutAppliedBeforeRamp: ramp.rampStart.map { $0.fadeoutValue < 0.999_999 },
+            snapshotBefore: snapshotBefore, snapshotAfter: snapshotAfter, reason: "note_replacement_stop_channel")
+    }
 }
 
 struct RuntimeCMixerUpdateResult: Equatable {
@@ -662,7 +718,6 @@ struct RuntimeCMixerEnvelopePositionUpdateResult: Equatable {
 
 private struct RuntimeCMixerChannelVoiceState: Equatable {
     let voiceIndex: Int
-    let sample: PlaybackSample
     let note: UInt8
     var gain: Float
     var pan: Float
@@ -743,10 +798,61 @@ private struct RuntimeCMixerFieldUpdateDecision: Equatable {
 /// A small queue reference into retained, immutable plan storage; never owns an event payload.
 struct RuntimeCMixerQueuedAdapterEvent: Equatable {
     let planEventIndex: Int
-    let plannedRuntimeFrame: Int
+    var plannedRuntimeFrame: Int
+    let preparedBirthIndex: Int32
+    let categoryBits: UInt8
     let usesLoopStorage: Bool
+    let hasKeyOff: Bool
+    let hasGlobalVolumeUpdate: Bool
 
+    var categoryMask: UInt32 { UInt32(categoryBits) }
     var runtimeFrame: UInt64 { UInt64(plannedRuntimeFrame) }
+}
+
+/// The legacy loop retains one immutable template. Advancing a cycle changes only
+/// the visible range and frame translation, even if inspection still shares the plan.
+private struct RuntimeCMixerAdapterSchedule {
+    var initial = [RuntimeCMixerQueuedAdapterEvent]()
+    var loop = [RuntimeCMixerQueuedAdapterEvent]()
+    var initialCount = 0
+    private var visible = 0..<0
+    private var advance = 0
+    private var offset = 0
+
+    var count: Int { initialCount + visible.count }
+    var isEmpty: Bool { count == 0 }
+    subscript(index: Int) -> RuntimeCMixerQueuedAdapterEvent {
+        if index < initialCount { return initial[index] }
+        var entry = loop[visible.lowerBound + (index - initialCount)]
+        entry.plannedRuntimeFrame = entry.plannedRuntimeFrame + advance + offset
+        return entry
+    }
+
+    mutating func removeAll(keepingCapacity: Bool) {
+        initial.removeAll(keepingCapacity: keepingCapacity)
+        loop.removeAll(keepingCapacity: keepingCapacity)
+        initialCount = 0
+        visible = 0..<0
+    }
+
+    mutating func beginIteration(advance: Int, offset: Int, consumed: Bool) -> Bool {
+        // Sorted frames and uniform translation leave one contiguous interval. Check
+        // both additions separately, preserving overflow rejection before applying offset.
+        func admitted(_ frame: Int) -> Bool {
+            let advanced = frame.addingReportingOverflow(advance)
+            let runtime = advanced.partialValue.addingReportingOverflow(offset)
+            return !advanced.overflow && !runtime.overflow && runtime.partialValue >= 0
+        }
+        var first = 0, end = loop.count
+        while first < end, !admitted(loop[first].plannedRuntimeFrame) { first += 1 }
+        guard first < end else { return false }
+        while !admitted(loop[end - 1].plannedRuntimeFrame) { end -= 1 }
+        if consumed { initialCount = 0 }
+        visible = first..<end
+        self.advance = advance
+        self.offset = offset
+        return true
+    }
 }
 
 enum RuntimeCMixerAppliedAdapterEventResult: Equatable {
@@ -839,17 +945,8 @@ struct RuntimeCMixerAffectedChannelSet: Equatable {
 }
 
 struct RuntimeCMixerSameFrameBurstDiagnostic: Equatable {
-    private static let gainPanUpdateCategoryBit: UInt32 = 1 << 0
-    private static let globalVolumeUpdateCategoryBit: UInt32 = 1 << 1
-    private static let keyOffFadeoutCategoryBit: UInt32 = 1 << 2
-    private static let noteCutCategoryBit: UInt32 = 1 << 3
-    private static let noteTriggerCategoryBit: UInt32 = 1 << 4
-    private static let replacementStopRampCategoryBit: UInt32 = 1 << 5
-    private static let stepUpdateCategoryBit: UInt32 = 1 << 6
-    private static let otherCategoryBit: UInt32 = 1 << 7
-
     let id: Int
-    let eventOrdinal: Int
+    var eventOrdinal: Int
     let categoryMask: UInt32
     let affectedChannelSet: RuntimeCMixerAffectedChannelSet
     let noteTriggerCount: Int
@@ -872,40 +969,19 @@ struct RuntimeCMixerSameFrameBurstDiagnostic: Equatable {
 
     var categories: [String] {
         var result = [String]()
-        appendCategory("gain_pan_update", bit: Self.gainPanUpdateCategoryBit, into: &result)
-        appendCategory("global_volume_update", bit: Self.globalVolumeUpdateCategoryBit, into: &result)
-        appendCategory("key_off_fadeout", bit: Self.keyOffFadeoutCategoryBit, into: &result)
-        appendCategory("note_cut", bit: Self.noteCutCategoryBit, into: &result)
-        appendCategory("note_trigger", bit: Self.noteTriggerCategoryBit, into: &result)
-        appendCategory("replacement_stop_ramp", bit: Self.replacementStopRampCategoryBit, into: &result)
-        appendCategory("step_update", bit: Self.stepUpdateCategoryBit, into: &result)
-        appendCategory("other", bit: Self.otherCategoryBit, into: &result)
+        appendCategory("gain_pan_update", bit: RuntimeCMixerEventCategories.gainPanUpdateCategoryBit, into: &result)
+        appendCategory("global_volume_update", bit: RuntimeCMixerEventCategories.globalVolumeUpdateCategoryBit, into: &result)
+        appendCategory("key_off_fadeout", bit: RuntimeCMixerEventCategories.keyOffFadeoutCategoryBit, into: &result)
+        appendCategory("note_cut", bit: RuntimeCMixerEventCategories.noteCutCategoryBit, into: &result)
+        appendCategory("note_trigger", bit: RuntimeCMixerEventCategories.noteTriggerCategoryBit, into: &result)
+        appendCategory("replacement_stop_ramp", bit: RuntimeCMixerEventCategories.replacementStopRampCategoryBit, into: &result)
+        appendCategory("step_update", bit: RuntimeCMixerEventCategories.stepUpdateCategoryBit, into: &result)
+        appendCategory("other", bit: RuntimeCMixerEventCategories.otherCategoryBit, into: &result)
         return result
     }
 
     var affectedChannels: [Int] {
         affectedChannelSet.values()
-    }
-
-    static func categoryMask(for rawCategory: String) -> UInt32 {
-        switch rawCategory {
-        case "gain_pan_update":
-            return gainPanUpdateCategoryBit
-        case "hxy_global_volume", "hxy_global_volume_update", "global_volume_update":
-            return globalVolumeUpdateCategoryBit
-        case "key_off", "key_off_fadeout":
-            return keyOffFadeoutCategoryBit
-        case "note_cut":
-            return noteCutCategoryBit
-        case "note_trigger":
-            return noteTriggerCategoryBit
-        case "replacement", "replacement_stop_ramp":
-            return replacementStopRampCategoryBit
-        case "step_pitch_update", "step_update":
-            return stepUpdateCategoryBit
-        default:
-            return otherCategoryBit
-        }
     }
 
     private func appendCategory(_ category: String, bit: UInt32, into result: inout [String]) {
@@ -929,6 +1005,29 @@ struct RuntimeCMixerAppliedAdapterEventDiagnostic: Equatable {
     let eventApplicationTiming: String
     let sameFrameBurstSize: Int
     let sameFrameBurst: RuntimeCMixerSameFrameBurstDiagnostic?
+    let adapterActiveEventIndex: Int?
+    let adapterCurrentEventIndexBefore: Int?
+    let adapterCurrentEventIndexAfter: Int?
+    let adapterChannelAssociationRetained: Bool
+    let adapterSustainedVoiceUpdate: Bool
+    let result: RuntimeCMixerAppliedAdapterEventResult
+}
+
+/// Captured while the two immutable plan stores are pinned. The observation
+/// contains only fixed-width values and policy strings pinned by the core.
+private struct RuntimeCMixerEventObservation {
+    let reference: RuntimeCMixerQueuedAdapterEvent
+    let plannedRuntimeFrame: Int
+    let appliedFrame: UInt64
+    let callbackIndex: UInt64
+    let callbackRequestedFrameCount: Int
+    let callbackStartFrame: UInt64
+    let callbackEndFrame: UInt64
+    let inCallbackOffset: Int
+    let eventFrameDelta: Int
+    let eventApplicationTiming: String
+    let sameFrameBurstSize: Int
+    var sameFrameBurst: RuntimeCMixerSameFrameBurstDiagnostic?
     let adapterActiveEventIndex: Int?
     let adapterCurrentEventIndexBefore: Int?
     let adapterCurrentEventIndexAfter: Int?
@@ -1022,11 +1121,48 @@ struct RuntimeCMixerFixedRingBuffer<Element> {
 }
 
 struct RuntimeCMixerFixedTopDiagnostics<Element: Equatable>: Equatable {
-    private var storage: [Element?]
+    // Value storage lets the callback snapshot these ranks without sharing a CoW buffer.
+    private struct Ranks {
+        let count = 8
+        private var a, b, c, d, e, f, g, h: Element?
+        subscript(_ index: Int) -> Element? {
+            get {
+                switch index {
+                case 0: return a
+                case 1: return b
+                case 2: return c
+                case 3: return d
+                case 4: return e
+                case 5: return f
+                case 6: return g
+                case 7: return h
+                default: preconditionFailure()
+                }
+            }
+            set {
+                switch index {
+                case 0: a = newValue
+                case 1: b = newValue
+                case 2: c = newValue
+                case 3: d = newValue
+                case 4: e = newValue
+                case 5: f = newValue
+                case 6: g = newValue
+                case 7: h = newValue
+                default: preconditionFailure()
+                }
+            }
+        }
+    }
+    private var storage = Ranks()
     private var storedCount = 0
 
-    init(capacity: Int) {
-        storage = Array(repeating: nil, count: max(0, capacity))
+    init(capacity: Int) { precondition(capacity == storage.count) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.storedCount == rhs.storedCount else { return false }
+        for index in 0..<lhs.storedCount where lhs.storage[index] != rhs.storage[index] { return false }
+        return true
     }
 
     var values: [Element] {
@@ -1044,9 +1180,6 @@ struct RuntimeCMixerFixedTopDiagnostics<Element: Equatable>: Equatable {
     }
 
     mutating func record(_ element: Element, precedes: (Element, Element) -> Bool) {
-        guard !storage.isEmpty else {
-            return
-        }
         if storedCount < storage.count {
             storage[storedCount] = element
             storedCount += 1
@@ -1062,7 +1195,8 @@ struct RuntimeCMixerFixedTopDiagnostics<Element: Equatable>: Equatable {
               let current = storage[index],
               let previous = storage[index - 1],
               precedes(current, previous) {
-            storage.swapAt(index, index - 1)
+            storage[index] = previous
+            storage[index - 1] = current
             index -= 1
         }
     }
@@ -1089,7 +1223,7 @@ struct RuntimeCMixerThreadDiagnostics: Equatable {
     static func current() -> RuntimeCMixerThreadDiagnostics {
         RuntimeCMixerThreadDiagnostics(
             threadID: UInt64(pthread_mach_thread_np(pthread_self())),
-            isMainThread: Thread.isMainThread
+            isMainThread: pthread_main_np() != 0
         )
     }
 }
@@ -1131,6 +1265,78 @@ struct RuntimeCMixerCallbackCounters: Equatable {
     }
 }
 
+/// The renderer and serialized readers each own one slot. The third changes
+/// hands with one exchange, including when the renderer laps a slow reader.
+/// No slot is read during a write, and the renderer never retries a publication.
+private final class RuntimeCMixerSnapshotPublication {
+    private let slots = UnsafeMutablePointer<RuntimeCMixerRenderSnapshot?>.allocate(capacity: 3)
+    private var writer = 0
+    private var reader = 1
+    private let middle = Atomic<Int>(2)
+    private static let fresh = 4
+
+    init() { slots.initialize(repeating: nil, count: 3) }
+
+    deinit {
+        slots.deinitialize(count: 3)
+        slots.deallocate()
+    }
+
+    func publish(_ snapshot: RuntimeCMixerRenderSnapshot) {
+        slots[writer] = snapshot
+        writer = middle.exchange(writer | Self.fresh, ordering: .acquiringAndReleasing) & 3
+    }
+
+    func read() -> RuntimeCMixerRenderSnapshot {
+        if middle.load(ordering: .acquiring) & Self.fresh != 0 {
+            reader = middle.exchange(reader, ordering: .acquiringAndReleasing) & 3
+        }
+        return slots[reader]!
+    }
+}
+
+/// Private, uniquely owned packed storage. Lookup scans active channels only,
+/// independent of event IDs, sparsity and elapsed playback. Values are scalar
+/// state only. Removing an entry never retires sample or descriptor storage.
+private final class RuntimeCMixerChannelTable<Value> {
+    private typealias Entry = (key: Int, value: Value)
+    // Only the admitted writer may mutate these slots until quiescence.
+    @exclusivity(unchecked) private var entries = ContiguousArray<Entry?>(repeating: nil, count: CSoftwareMixer.maximumVoiceCount)
+    private(set) var count = 0
+
+    func reserveAdditional(_ extra: Int) {
+        let needed = count + extra
+        if needed > entries.count {
+            entries.append(contentsOf: repeatElement(nil, count: needed - entries.count))
+        }
+    }
+
+    private func index(_ key: Int) -> Int? {
+        for i in 0..<count where entries[i]!.key == key { return i }
+        return nil
+    }
+
+    subscript(_ key: Int) -> Value? {
+        get { index(key).map { entries[$0]!.value } }
+        set {
+            guard let newValue else { removeValue(forKey: key); return }
+            let i = index(key) ?? count
+            entries[i] = (key, newValue)
+            if i == count { count += 1 }
+        }
+    }
+
+    @discardableResult
+    func removeValue(forKey key: Int) -> Value? {
+        guard let i = index(key) else { return nil }
+        count -= 1
+        if i != count { entries.swapAt(i, count) }
+        return entries[count]!.value
+    }
+
+    func removeAll() { count = 0 }
+}
+
 final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked Sendable {
     static let updateEpsilon = RuntimeCMixerUpdatePolicy.defaultUpdateEpsilon
     static let outputDiscontinuityThreshold = Float(0.75)
@@ -1142,7 +1348,27 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     static let callbackDiagnosticDrainLimit = 256
     static let callbackBurstScratchCapacity = 128
 
+    // Control clients serialize with one another only. The host holds exclusive
+    // mutation rights from beginHostRendering through confirmed quiescence.
     private let lock = NSLock()
+    private var hostRendering = false
+    private let published = RuntimeCMixerSnapshotPublication()
+    private let renderOwner = Atomic<Int>(0)
+
+    func beginHostRendering() {
+        lock.lock()
+        defer { lock.unlock() }
+        precondition(!hostRendering)
+        published.publish(snapshotLocked())
+        hostRendering = true
+    }
+
+    func endHostRendering() {
+        lock.lock()
+        defer { lock.unlock() }
+        hostRendering = false
+    }
+
     private let admissionSilenced = Atomic(false)
     private var admissionGeneration: UInt64 = 1
     private var admissionFault: RuntimeCMixerAdmissionFault?
@@ -1163,18 +1389,19 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     private let firstHostOutputCompletedUptime = Atomic(UInt64(0))
     private let firstHostOutputEndFrame = Atomic(UInt64(0))
     private let mixer: CSoftwareMixer
+    private let renderConfig: MixerRenderConfig
     private let captureBuffer: RuntimeCMixerCaptureBuffer?
     private let callbackDiagnostics: RuntimeCMixerCallbackDiagnosticsConfiguration
     private let songEndTailPolicy: RuntimeCMixerSongEndTailPolicy
     private let runtimeTailFrames: Int
     private let maximumRenderFrames: Int
-    private var scratchInterleavedPCM: [Float]
-    private var lastCallbackOutputInterleavedPCM: [Float]
+    // Swift's dynamic inout checks allocate thread-local tracking on first
+    // access. Only these private, registration-exclusive fields bypass it.
+    // Inspection reads published values. Control mutates only after quiescence.
+    @exclusivity(unchecked) private var scratchInterleavedPCM: [Float]
     // Created/replaced off audio with host quiescent; callback only borrows their stable storage.
     private let nativeLoopInstalled = Atomic(false)
-    private let nativeLoopHostFaulted = Atomic(false)
     private let nativeLoopHostFaultConsumed = Atomic(false)
-    private let nativeLoopHostFaultFrame = Atomic(UInt64(0))
     private var nativeLoopScope: RuntimeLoopNativeScope?
     private var nativeLoopChannel: RuntimeLoopNativeTwoSlotChannel?
     private var nativeLoopCursor: RuntimeLoopNativeDeliveryCursor?
@@ -1186,19 +1413,21 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     private let nativeLoopMaximumCallbackFrames = Atomic<UInt64>(0)
     private var nativeLoopTrackedChannels = 0
     private var nativeLoopRecordsOccurrences = false
-    private var nativeLoopOccurrences = RuntimeCMixerFixedRingBuffer<RuntimeLoopNativeOccurrence>(capacity: 0)
+    @exclusivity(unchecked) private var nativeLoopOccurrences = RuntimeCMixerFixedRingBuffer<RuntimeLoopNativeOccurrence>(capacity: 0)
     private var nativeLoopAttempts: UInt64 = 0
     private var nativeLoopApplied: UInt64 = 0
     private var nativeLoopSuppressed: UInt64 = 0
     private var nativeLoopFailures: UInt64 = 0
 
-    private var voiceStateByChannel = [Int: RuntimeCMixerChannelVoiceState]()
-    private var adapterVoiceStateByEventIndex = [Int: RuntimeCMixerAdapterVoiceState]()
-    private var adapterEventIndexByChannel = [Int: Int]()
-    private var channelSemanticState = [Int: PlaybackXMChannelUpdate]()
-    private var channelSemanticGenerationFrame = [Int: Int]()
+    // Sample-bearing values are used only by direct, off-audio controls.
+    private var directSampleByChannel = [Int: PlaybackSample]()
+    private let voiceStateByChannel = RuntimeCMixerChannelTable<RuntimeCMixerChannelVoiceState>()
+    private let adapterVoiceStateByEventIndex = RuntimeCMixerChannelTable<RuntimeCMixerAdapterVoiceState>()
+    private let adapterEventIndexByChannel = RuntimeCMixerChannelTable<Int>()
+    private let channelSemanticState = RuntimeCMixerChannelTable<PlaybackXMChannelUpdate>()
+    private let channelSemanticGenerationFrame = RuntimeCMixerChannelTable<Int>()
     private var controlStateByChannel = [Int: RuntimeCMixerChannelControlState]()
-    private var stoppedFrameByChannel = [Int: UInt64]()
+    private let stoppedFrameByChannel = RuntimeCMixerChannelTable<UInt64>()
     private var renderCallCount: UInt64 = 0
     private var renderCallbackCount: UInt64 = 0
     private var successfulRenderCount: UInt64 = 0
@@ -1250,7 +1479,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     private var outputDiscontinuityCount050: UInt64 = 0
     private var outputDiscontinuityCount: UInt64 = 0
     private var maxOutputAdjacentSampleJump = Float(0)
-    private var topOutputAdjacentSampleJumps = RuntimeCMixerFixedTopDiagnostics<RuntimeCMixerTopOutputSampleJump>(
+    @exclusivity(unchecked) private var topOutputAdjacentSampleJumps = RuntimeCMixerFixedTopDiagnostics<RuntimeCMixerTopOutputSampleJump>(
         capacity: RuntimeCMixerRenderCore.transientDiagnosticTopCount
     )
     private var lastOutputDiscontinuitySampleJump: Float?
@@ -1259,13 +1488,15 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     private var lastOutputDiscontinuityFrameOffset: Int?
     private var lastOutputDiscontinuityChannelIndex: Int?
     private var outputPeakWarningSampleCount: UInt64 = 0
-    private var topOutputPeaks = RuntimeCMixerFixedTopDiagnostics<RuntimeCMixerTopOutputPeak>(
+    @exclusivity(unchecked) private var topOutputPeaks = RuntimeCMixerFixedTopDiagnostics<RuntimeCMixerTopOutputPeak>(
         capacity: RuntimeCMixerRenderCore.transientDiagnosticTopCount
     )
     private var overrangeSampleCount: UInt64 = 0
     private var clippingSampleCount: UInt64 = 0
     private var adapterEventPlanEvents = [RuntimeCMixerAdapterEvent]()
-    private var adapterEventSchedule = [RuntimeCMixerQueuedAdapterEvent]()
+    @exclusivity(unchecked) private var adapterEventSchedule = RuntimeCMixerAdapterSchedule()
+    @exclusivity(unchecked) private var preparedAdapterBirths = [CSoftwareMixerPreparedLoopBirth]()
+    private var adapterEnvelopeOwners = [CSoftwareMixerPreparedLoopBirthStorage]()
     private var nextAdapterEventScheduleIndex = 0
     private var adapterEventLoopRange: RuntimeCMixerAdapterEventLoopRange?
     private var adapterEventLoopRuntimeFrameOffset: Int?
@@ -1281,10 +1512,10 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     private var activeVoiceCountAtTailStop: Int?
     private var loadedVoiceCountAtTailStop: Int?
     private var eventQueueExhaustedFrame: UInt64?
-    private var appliedAdapterEventDiagnostics = RuntimeCMixerFixedRingBuffer<RuntimeCMixerAppliedAdapterEventDiagnostic>(
+    @exclusivity(unchecked) private var appliedAdapterEventDiagnostics = RuntimeCMixerFixedRingBuffer<RuntimeCMixerEventObservation>(
         capacity: RuntimeCMixerRenderCore.callbackDiagnosticRingCapacity
     )
-    private var burstDiagnosticScratch: [RuntimeCMixerAppliedAdapterEventDiagnostic?]
+    @exclusivity(unchecked) private var burstDiagnosticScratch: [RuntimeCMixerEventObservation?]
     private var appliedPlannedEventCount: UInt64 = 0
     private var exactFrameAppliedEventCount: UInt64 = 0
     private var callbackBoundaryAppliedEventCount: UInt64 = 0
@@ -1315,13 +1546,13 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         self.maximumRenderFrames = max(1, maximumRenderFrames)
         let configuredMixer = CSoftwareMixer(config: config)
         mixer = configuredMixer
+        renderConfig = configuredMixer.config
         if let captureConfiguration {
             captureBuffer = RuntimeCMixerCaptureBuffer(configuration: captureConfiguration, config: configuredMixer.config)
         } else {
             captureBuffer = nil
         }
-        scratchInterleavedPCM = Array(repeating: 0, count: self.maximumRenderFrames * mixer.config.channelCount)
-        lastCallbackOutputInterleavedPCM = Array(repeating: 0, count: self.maximumRenderFrames * mixer.config.channelCount)
+        scratchInterleavedPCM = Array(repeating: 0, count: self.maximumRenderFrames * renderConfig.channelCount)
         burstDiagnosticScratch = Array(repeating: nil, count: Self.callbackBurstScratchCapacity)
     }
 
@@ -1332,9 +1563,11 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         precondition(trackerChannelCount > 0 && scope.sampleRateBits == config.sampleRate.bitPattern)
         lock.lock()
         defer { lock.unlock() }
-        precondition(nativeLoopCursor == nil, "Quiesce/reset old loop before replacement")
+        precondition(!hostRendering && nativeLoopCursor == nil, "Quiesce/reset old loop before replacement")
+        appliedAdapterEventDiagnostics.removeAll()
         adapterEventSchedule.removeAll(keepingCapacity: false)
         adapterEventPlanEvents = []
+        retirePreparedAdapterBirths()
         adapterEventLoopRange = nil
         adapterEventLoopRuntimeFrameOffset = nil
         nextAdapterEventScheduleIndex = 0
@@ -1352,29 +1585,20 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         nativeLoopOccurrences = .init(capacity: recordsOccurrences ? Self.callbackDiagnosticRingCapacity : 0)
         nativeLoopAttempts = 0; nativeLoopApplied = 0; nativeLoopSuppressed = 0; nativeLoopFailures = 0
         nativeLoopScope = scope
-        nativeLoopHostFaulted.store(false, ordering: .relaxed)
         nativeLoopHostFaultConsumed.store(false, ordering: .relaxed)
         nativeLoopInstalled.store(true, ordering: .releasing)
     }
 
-    /// Main/backend ownership keeps scope replacement outside all callback lifetimes.
-    /// A genuine unavailable render state is sticky and uses existing host-error stop service.
+    /// Standalone native rendering tests have no AU registration. Preserve
+    /// their rejected-pull check after joining the writer. Live host faults
+    /// are scoped to the registration and never read the mutable C state.
     func consumeNativeLoopHostFault() -> RuntimeLoopNativeHostFault? {
-        guard nativeLoopHostFaulted.load(ordering: .acquiring),
-              nativeLoopHostFaultConsumed.compareExchange(expected: false, desired: true,
-                  ordering: .acquiringAndReleasing).exchanged,
-              let scope = nativeLoopScope else { return nil }
-        return .init(scope: scope, lastPublishedNativeFrame: nativeLoopHostFaultFrame.load(ordering: .relaxed))
-    }
-
-    /// Callback only; it never reads a C cursor while another render owner holds its lock.
-    private func failNativeLoopForUnavailableRenderState() -> Bool {
-        guard nativeLoopInstalled.load(ordering: .acquiring) else { return false }
-        if !nativeLoopHostFaulted.load(ordering: .relaxed) {
-            nativeLoopHostFaultFrame.store(realtimeCurrentFrameCounter.load(ordering: .relaxed), ordering: .relaxed)
-            nativeLoopHostFaulted.store(true, ordering: .releasing)
-        }
-        return true
+        lock.lock()
+        defer { lock.unlock() }
+        guard !hostRendering, callbackRenderedSilenceDueToUnavailableStateCounter.load(ordering: .acquiring) > 0,
+              let scope = nativeLoopScope, !nativeLoopHostFaultConsumed.exchange(true, ordering: .relaxed)
+        else { return nil }
+        return .init(scope: scope, lastPublishedNativeFrame: realtimeCurrentFrame)
     }
 
     /// Service only after cursor publishes actual retirement completion; never truncates its fade.
@@ -1412,6 +1636,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         attempts: UInt64, applied: UInt64, suppressed: UInt64, failures: UInt64) {
         lock.lock()
         defer { lock.unlock() }
+        guard !hostRendering else { return ([], 0, 0, 0, 0, 0) }
         return (nativeLoopOccurrences.drain(), nativeLoopOccurrences.droppedCount,
                 nativeLoopAttempts, nativeLoopApplied, nativeLoopSuppressed, nativeLoopFailures)
     }
@@ -1419,7 +1644,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     var nativeLoopCurrentFrame: UInt64 { mixer.currentFrame }
 
     func didAdmitNativeLoopScope(_ scope: RuntimeLoopNativeScope) {
-        // Callback-only until a sticky host failure publishes the final scalar scope.
+        // Callback-owned until quiescence.
         nativeLoopScope = scope
     }
 
@@ -1610,28 +1835,51 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             lock.unlock()
         }
 
-        var queuedEvents = [RuntimeCMixerQueuedAdapterEvent]()
-        queuedEvents.reserveCapacity(storage.ordering.count)
+        precondition(!hostRendering)
+        let conversionStart = measurePreparation ? DispatchTime.now().uptimeNanoseconds : nil
+        adapterEventSchedule.removeAll(keepingCapacity: false)
+        retirePreparedAdapterBirths()
+        var queued = RuntimeCMixerAdapterSchedule()
+        queued.initial.reserveCapacity(storage.ordering.count)
         var skippedNegativeRuntimeFrameCount = 0
         var skippedOverflowCount = 0
-        let conversionStart = measurePreparation ? DispatchTime.now().uptimeNanoseconds : nil
-        appendQueuedAdapterEvents(
-            storage,
-            runtimeFrameOffset: runtimeFrameOffset,
-            loopFrameCount: 0,
-            loopIteration: 0,
-            queuedEvents: &queuedEvents,
-            skippedNegativeRuntimeFrameCount: &skippedNegativeRuntimeFrameCount,
-            skippedOverflowCount: &skippedOverflowCount
-        )
+        let maximumChannelIndex = max(storage.scheduleMetadata.maximumChannel,
+            loopRange?.eventStorage.scheduleMetadata.maximumChannel ?? -1)
+        for entry in storage.ordering {
+            let frame = entry.scheduledFrame.addingReportingOverflow(runtimeFrameOffset)
+            guard !frame.overflow else { skippedOverflowCount += 1; continue }
+            guard frame.partialValue >= 0 else { skippedNegativeRuntimeFrameCount += 1; continue }
+            queued.initial.append(prepareAdapterDescriptor(entry, storage: storage,
+                frame: frame.partialValue, usesLoopStorage: false))
+        }
+        queued.initialCount = queued.initial.count
+        if let loopRange {
+            queued.loop.reserveCapacity(loopRange.eventStorage.ordering.count)
+            for entry in loopRange.eventStorage.ordering {
+                queued.loop.append(prepareAdapterDescriptor(entry, storage: loopRange.eventStorage,
+                    frame: entry.scheduledFrame, usesLoopStorage: true))
+            }
+        }
         let conversionMS = Self.preparationMilliseconds(since: conversionStart)
         // A uniform offset and prefix/overflow rejection preserve the index's runtime order.
         let orderingMS: Double? = measurePreparation ? 0 : nil
         let installStart = measurePreparation ? DispatchTime.now().uptimeNanoseconds : nil
-        // Clear references before releasing their old storage, while the callback is excluded.
-        adapterEventSchedule.removeAll(keepingCapacity: true)
+        // Reserve before handoff. Large sparse synthetic channel labels must not
+        // force storage proportional to the label or to all events in a plan.
+        let channels: Int
+        if maximumChannelIndex < CSoftwareMixer.maximumVoiceCount {
+            channels = maximumChannelIndex + 1
+        } else {
+            var keys = Set(storage.events.lazy.map(\.channelIndex))
+            if let loopRange { keys.formUnion(loopRange.events.lazy.map(\.channelIndex)) }
+            channels = keys.count
+        }
+        adapterVoiceStateByEventIndex.reserveAdditional(channels)
+        adapterEventIndexByChannel.reserveAdditional(channels)
+        channelSemanticState.reserveAdditional(channels)
+        channelSemanticGenerationFrame.reserveAdditional(channels)
         adapterEventPlanEvents = storage.events // Share immutable COW storage, including PCM.
-        adapterEventSchedule = queuedEvents
+        adapterEventSchedule = queued
         nextAdapterEventScheduleIndex = 0
         adapterEventLoopRange = loopRange
         adapterEventLoopRuntimeFrameOffset = loopRange == nil ? nil : runtimeFrameOffset
@@ -1683,7 +1931,9 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
+        guard !hostRendering else { return }
         adapterEventSchedule.removeAll(keepingCapacity: true)
+        retirePreparedAdapterBirths()
         adapterEventPlanEvents = []
         nextAdapterEventScheduleIndex = 0
         adapterEventLoopRange = nil
@@ -1737,72 +1987,64 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         events: [RuntimeCMixerAdapterEvent], loopEvents: [RuntimeCMixerAdapterEvent]) {
         lock.lock()
         defer { lock.unlock() }
-        return (adapterEventSchedule, adapterEventPlanEvents, adapterEventLoopRange?.events ?? [])
+        let references = (0..<adapterEventSchedule.count).map { adapterEventSchedule[$0] }
+        return (references, adapterEventPlanEvents, adapterEventLoopRange?.events ?? [])
     }
 
-    private func appendQueuedAdapterEvents(
-        _ storage: RuntimeCMixerAdapterEventStorage,
-        runtimeFrameOffset: Int,
-        loopFrameCount: Int,
-        loopIteration: Int,
-        usesLoopStorage: Bool = false,
-        queuedEvents: inout [RuntimeCMixerQueuedAdapterEvent],
-        skippedNegativeRuntimeFrameCount: inout Int,
-        skippedOverflowCount: inout Int
-    ) {
-        for entry in storage.ordering {
-            guard let plannedRuntimeFrame = Self.plannedRuntimeFrame(
-                for: entry,
-                runtimeFrameOffset: runtimeFrameOffset,
-                loopFrameCount: loopFrameCount,
-                loopIteration: loopIteration
-            ) else {
-                skippedOverflowCount += 1
-                continue
+    /// Off-audio inspection of prepared commands and distinct native PCM owners.
+    func adapterBirthStorageForTesting() -> (births: Int, payloads: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (preparedAdapterBirths.count, mixer.adapterPayloads.payloadCount)
+    }
+
+    private func retirePreparedAdapterBirths() {
+        preparedAdapterBirths.removeAll()
+        adapterEnvelopeOwners.removeAll()
+        mixer.retireRuntimePayloads()
+    }
+
+    private func prepareAdapterDescriptor(_ entry: RuntimeCMixerAdapterEventStorage.OrderEntry,
+        storage: RuntimeCMixerAdapterEventStorage, frame: Int, usesLoopStorage: Bool) -> RuntimeCMixerQueuedAdapterEvent {
+        let categories = storage.scheduleMetadata.categories[entry.eventIndex]
+        let birth = entry.isBirth ? prepareAdapterBirth(storage.events[entry.eventIndex]) : -1
+        return .init(planEventIndex: entry.eventIndex, plannedRuntimeFrame: frame, preparedBirthIndex: birth,
+            categoryBits: categories.mask, usesLoopStorage: usesLoopStorage, hasKeyOff: categories.hasKeyOff,
+            hasGlobalVolumeUpdate: categories.hasGlobalVolumeUpdate)
+    }
+
+    private func prepareAdapterBirth(_ event: RuntimeCMixerAdapterEvent) -> Int32 {
+        var birthIndex: Int32 = -1
+        if case let .noteTrigger(_, note, mapping) = event.action,
+           (1...96).contains(mapping.note), UInt32(exactly: mapping.channelIndex) != nil,
+           let ordinal = Int32(exactly: preparedAdapterBirths.count),
+           let prepared = CSoftwareMixerPreparedLoopBirthStorage(cache: mixer.adapterPayloads,
+               sample: note.sample, gain: note.gain, pan: note.pan, playbackStep: note.playbackStep,
+               loop: note.loop, initialSourceFrame: note.initialSourceFrame, volumeEnvelope: note.volumeEnvelope,
+               panEnvelope: note.panEnvelope, fadeoutFrameDecrement: note.fadeoutFrameDecrement) {
+            birthIndex = ordinal
+            preparedAdapterBirths.append(prepared.birth)
+            // The mixer pins PCM through voice retirement. C copies envelope points at each birth.
+            if prepared.birth.volumeEnvelope != nil || prepared.birth.panEnvelope != nil {
+                adapterEnvelopeOwners.append(prepared)
             }
-            guard plannedRuntimeFrame >= 0 else {
-                skippedNegativeRuntimeFrameCount += 1
-                continue
-            }
-            queuedEvents.append(RuntimeCMixerQueuedAdapterEvent(
-                planEventIndex: entry.eventIndex,
-                plannedRuntimeFrame: plannedRuntimeFrame,
-                usesLoopStorage: usesLoopStorage
-            ))
         }
+        return birthIndex
     }
 
     @discardableResult
     private func appendNextAdapterEventLoopIterationLocked() -> Bool {
-        guard let adapterEventLoopRange,
-              let adapterEventLoopRuntimeFrameOffset,
-              adapterEventLoopRange.frameCount > 0,
-              !adapterEventLoopRange.events.isEmpty else {
-            return false
-        }
-        var queuedEvents = [RuntimeCMixerQueuedAdapterEvent]()
-        var skippedNegativeRuntimeFrameCount = 0
-        var skippedOverflowCount = 0
-        appendQueuedAdapterEvents(
-            adapterEventLoopRange.eventStorage,
-            runtimeFrameOffset: adapterEventLoopRuntimeFrameOffset,
-            loopFrameCount: adapterEventLoopRange.frameCount,
-            loopIteration: nextAdapterEventLoopIteration,
-            usesLoopStorage: true,
-            queuedEvents: &queuedEvents,
-            skippedNegativeRuntimeFrameCount: &skippedNegativeRuntimeFrameCount,
-            skippedOverflowCount: &skippedOverflowCount
-        )
-        nextAdapterEventLoopIteration += 1
-        guard !queuedEvents.isEmpty else {
-            return false
-        }
-        if nextAdapterEventScheduleIndex >= adapterEventSchedule.count {
-            adapterEventSchedule = queuedEvents
-            nextAdapterEventScheduleIndex = 0
-        } else {
-            adapterEventSchedule.append(contentsOf: queuedEvents)
-        }
+        guard let adapterEventLoopRange, let offset = adapterEventLoopRuntimeFrameOffset,
+              nextAdapterEventLoopIteration > 0, !adapterEventSchedule.loop.isEmpty else { return false }
+        let duration = adapterEventLoopRange.plannedEndFrame.subtractingReportingOverflow(
+            adapterEventLoopRange.plannedStartFrame)
+        guard !duration.overflow, duration.partialValue > 0 else { return false }
+        let advance = duration.partialValue.multipliedReportingOverflow(by: nextAdapterEventLoopIteration)
+        nextAdapterEventLoopIteration = nextAdapterEventLoopIteration == Int.max ? 0 : nextAdapterEventLoopIteration + 1
+        let consumed = nextAdapterEventScheduleIndex >= adapterEventSchedule.count
+        guard !advance.overflow, adapterEventSchedule.beginIteration(
+            advance: advance.partialValue, offset: offset, consumed: consumed) else { return false }
+        if consumed { nextAdapterEventScheduleIndex = 0 }
         eventQueueExhaustedFrame = nil
         return true
     }
@@ -1815,7 +2057,29 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
-        return appliedAdapterEventDiagnostics.drain(limit: Self.callbackDiagnosticDrainLimit)
+        guard !hostRendering else { return [] }
+        return appliedAdapterEventDiagnostics.drain(limit: Self.callbackDiagnosticDrainLimit).map { observation in
+            let event = adapterEvent(for: observation.reference)
+            return RuntimeCMixerAppliedAdapterEventDiagnostic(
+                event: event, context: runtimeTraceContext(for: event),
+                plannedRuntimeFrame: observation.plannedRuntimeFrame,
+                appliedFrame: observation.appliedFrame,
+                callbackIndex: observation.callbackIndex,
+                callbackRequestedFrameCount: observation.callbackRequestedFrameCount,
+                callbackStartFrame: observation.callbackStartFrame,
+                callbackEndFrame: observation.callbackEndFrame,
+                inCallbackOffset: observation.inCallbackOffset,
+                eventFrameDelta: observation.eventFrameDelta,
+                eventApplicationTiming: observation.eventApplicationTiming,
+                sameFrameBurstSize: observation.sameFrameBurstSize,
+                sameFrameBurst: observation.sameFrameBurst,
+                adapterActiveEventIndex: observation.adapterActiveEventIndex,
+                adapterCurrentEventIndexBefore: observation.adapterCurrentEventIndexBefore,
+                adapterCurrentEventIndexAfter: observation.adapterCurrentEventIndexAfter,
+                adapterChannelAssociationRetained: observation.adapterChannelAssociationRetained,
+                adapterSustainedVoiceUpdate: observation.adapterSustainedVoiceUpdate,
+                result: observation.result)
+        }
     }
 
     func captureBlockSnapshotForWriting() -> RuntimeCMixerCaptureBlockSnapshot? {
@@ -1823,7 +2087,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
-        guard let capture = captureBuffer?.blockSnapshot(),
+        guard !hostRendering, let capture = captureBuffer?.blockSnapshot(),
               capture.snapshot.capturedFrameCount > 0 else {
             return nil
         }
@@ -1835,6 +2099,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
+        guard !hostRendering else { return }
         captureBuffer?.reset()
     }
 
@@ -1861,7 +2126,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             eventID: eventID, eventIndex: eventIndex, channel: channel,
             order: source?.orderIndex ?? -1, pattern: source?.patternIndex ?? -1, row: source?.rowIndex ?? -1,
             loaded: mixer.loadedVoiceCount, active: mixer.activeVoiceCount, ramping: mixer.rampingOutVoiceCount)
-        // Publish after the complete scalar record. Lock-fallback readers need only this sticky gate.
+        // Release the complete, immutable first-fault record to the control reader.
         admissionSilenced.store(true, ordering: .releasing)
     }
 
@@ -1888,15 +2153,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             } else {
                 invalidReason = "sample_start_offset_out_of_range"
             }
-            let snapshot = snapshot()
-            return RuntimeCMixerTriggerResult(
-                succeeded: false,
-                reason: invalidReason,
-                newVoiceIndex: nil,
-                snapshotBefore: snapshot,
-                snapshotAfter: snapshot,
-                channelStopBeforeAdd: nil
-            )
+            return .init(failure: invalidReason, at: snapshot())
         }
 
         lock.lock()
@@ -1904,16 +2161,12 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             lock.unlock()
         }
 
+        precondition(!hostRendering)
         let snapshotBefore = snapshotLocked()
         guard admissionFault == nil else {
-            return RuntimeCMixerTriggerResult(succeeded: false, reason: "mixer_admission_failed",
-                newVoiceIndex: nil, snapshotBefore: snapshotBefore, snapshotAfter: snapshotBefore,
-                channelStopBeforeAdd: nil)
+            return .init(failure: "mixer_admission_failed", at: snapshotBefore)
         }
-        let replacementRampBeforeAdd = rampDownReplacementChannelLocked(
-            request.channel,
-            reason: "note_replacement_stop_channel"
-        )
+        let replacement = rampDownReplacementChannelLocked(request.channel)
         let requestControlState = RuntimeCMixerChannelControlState(
             volumeScale: request.volumeScale,
             panning: request.panning,
@@ -1933,25 +2186,23 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             pitchOffsetSemitones: effectiveControlState.pitchOffsetSemitones
         ) ?? 1
 
-        let admission = mixer.addVoiceWithResult(
+        let admission = mixer.addImmediateRuntimeVoice(
             sample: MixerSampleBuffer(monoPCM: request.sample.pcm),
             gain: initialGain,
             pan: initialPan,
             playbackStep: initialSampleStep,
             loop: mixerLoop(for: request.sample),
-            initialSourceFrame: request.sampleStartOffset,
-            sourceOnsetElapsedFrames: 0
+            initialSourceFrame: request.sampleStartOffset
         )
         guard let voiceIndex = admission.voiceIndex else {
             latchAdmissionFailureLocked(admission.failure ?? .invalidArgument, channel: request.channel, source: source)
-            return RuntimeCMixerTriggerResult(succeeded: false, reason: "mixer_admission_failed",
-                newVoiceIndex: nil, snapshotBefore: snapshotBefore, snapshotAfter: snapshotBefore,
-                channelStopBeforeAdd: nil)
+            return .init(failure: "mixer_admission_failed", at: snapshotBefore)
         }
         mixer.setChannelTag(request.channel, forVoiceAt: voiceIndex)
+        directSampleByChannel[request.channel] = request.sample
+        voiceStateByChannel.reserveAdditional(1)
         voiceStateByChannel[request.channel] = RuntimeCMixerChannelVoiceState(
             voiceIndex: voiceIndex,
-            sample: request.sample,
             note: request.note,
             gain: initialGain,
             pan: initialPan,
@@ -1959,39 +2210,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         )
         controlStateByChannel[request.channel] = effectiveControlState
         stoppedFrameByChannel.removeValue(forKey: request.channel)
-        let snapshotAfter = snapshotLocked()
-        let channelStopBeforeAdd: RuntimeCMixerChannelStopResult?
-        if replacementRampBeforeAdd.rampedVoiceCount > 0 {
-            channelStopBeforeAdd = RuntimeCMixerChannelStopResult(
-                channel: replacementRampBeforeAdd.channel,
-                stoppedVoiceCount: replacementRampBeforeAdd.stoppedVoiceCount,
-                rampedVoiceCount: replacementRampBeforeAdd.rampedVoiceCount,
-                replacementRampFrames: replacementRampBeforeAdd.replacementRampFrames,
-                replacementVoicesOverlap: true,
-                replacementOldVoiceState: replacementRampBeforeAdd.replacementOldVoiceState,
-                replacementRampStartState: replacementRampBeforeAdd.replacementRampStartState,
-                replacementRampTargetGain: replacementRampBeforeAdd.replacementRampTargetGain,
-                replacementNewVoiceIndex: voiceIndex,
-                replacementNewVoiceChannelTag: request.channel,
-                replacementGainPanAppliedBeforeRamp: replacementRampBeforeAdd.replacementGainPanAppliedBeforeRamp,
-                replacementStepAppliedBeforeRamp: replacementRampBeforeAdd.replacementStepAppliedBeforeRamp,
-                replacementKeyOffAppliedBeforeRamp: replacementRampBeforeAdd.replacementKeyOffAppliedBeforeRamp,
-                replacementFadeoutAppliedBeforeRamp: replacementRampBeforeAdd.replacementFadeoutAppliedBeforeRamp,
-                snapshotBefore: replacementRampBeforeAdd.snapshotBefore,
-                snapshotAfter: snapshotAfter,
-                reason: replacementRampBeforeAdd.reason
-            )
-        } else {
-            channelStopBeforeAdd = nil
-        }
-        return RuntimeCMixerTriggerResult(
-            succeeded: true,
-            reason: nil,
-            newVoiceIndex: voiceIndex,
-            snapshotBefore: snapshotBefore,
-            snapshotAfter: snapshotAfter,
-            channelStopBeforeAdd: channelStopBeforeAdd
-        )
+        return .init(voice: voiceIndex, before: snapshotBefore, after: snapshotLocked(), replacement: replacement)
     }
 
     @discardableResult
@@ -2004,7 +2223,17 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
-        return triggerAdapterEventWithDiagnosticsLocked(event, eventIndex: eventIndex, mapping: mapping)
+        precondition(!hostRendering)
+        adapterVoiceStateByEventIndex.reserveAdditional(1)
+        adapterEventIndexByChannel.reserveAdditional(1)
+        let owner = mixer.prepareImmediateRuntimeBirth(sample: event.sample, gain: event.gain, pan: event.pan,
+            playbackStep: event.playbackStep, loop: event.loop, initialSourceFrame: event.initialSourceFrame,
+            volumeEnvelope: event.volumeEnvelope, panEnvelope: event.panEnvelope,
+            fadeoutFrameDecrement: event.fadeoutFrameDecrement)
+        return withExtendedLifetime(owner) {
+            triggerAdapterEventWithDiagnosticsLocked(event, eventIndex: eventIndex, mapping: mapping,
+                preparedBirthIndex: -1, immediateBirth: owner?.birth)
+        }
     }
 
     private func triggerAdapterEventWithDiagnosticsLocked(
@@ -2012,7 +2241,9 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         eventIndex: Int,
         mapping: PlaybackSongSyntheticEventMapping,
         eventID: Int = -1,
-        plannedFrame: Int? = nil
+        plannedFrame: Int? = nil,
+        preparedBirthIndex: Int32,
+        immediateBirth: CSoftwareMixerPreparedLoopBirth? = nil
     ) -> RuntimeCMixerTriggerResult {
         let invalidReason: String?
         guard event.sample.frameCount > 0,
@@ -2030,63 +2261,36 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             } else {
                 invalidReason = "sample_start_offset_out_of_range"
             }
-            let snapshot = snapshotLocked()
-            return RuntimeCMixerTriggerResult(
-                succeeded: false,
-                reason: invalidReason,
-                newVoiceIndex: nil,
-                snapshotBefore: snapshot,
-                snapshotAfter: snapshot,
-                channelStopBeforeAdd: nil
-            )
+            return .init(failure: invalidReason, at: snapshotLocked())
         }
 
         guard mixer.currentFrame <= UInt64(Int.max) else {
-            let snapshot = snapshotLocked()
-            return RuntimeCMixerTriggerResult(
-                succeeded: false,
-                reason: "current_frame_out_of_range",
-                newVoiceIndex: nil,
-                snapshotBefore: snapshot,
-                snapshotAfter: snapshot,
-                channelStopBeforeAdd: nil
-            )
+            return .init(failure: "current_frame_out_of_range", at: snapshotLocked())
         }
 
         let snapshotBefore = snapshotLocked()
         guard admissionFault == nil else {
-            return RuntimeCMixerTriggerResult(succeeded: false, reason: "mixer_admission_failed",
-                newVoiceIndex: nil, snapshotBefore: snapshotBefore, snapshotAfter: snapshotBefore,
-                channelStopBeforeAdd: nil)
+            return .init(failure: "mixer_admission_failed", at: snapshotBefore)
         }
-        let replacementRampBeforeAdd = rampDownReplacementChannelLocked(
-            mapping.channelIndex,
-            reason: "note_replacement_stop_channel"
-        )
+        let replacement = rampDownReplacementChannelLocked(mapping.channelIndex)
         let runtimeKeyOffFrame = runtimeKeyOffFrame(
             plannedKeyOffFrame: event.keyOffFrame,
             plannedStartFrame: event.scheduledStartFrame ?? 0,
             runtimeStartFrame: Int(mixer.currentFrame)
         )
-        let admission = mixer.addVoiceWithResult(
-            sample: event.sample,
-            gain: event.gain,
-            pan: event.pan,
-            playbackStep: event.playbackStep,
-            loop: event.loop,
-            initialSourceFrame: event.initialSourceFrame,
-            volumeEnvelope: event.volumeEnvelope,
-            panEnvelope: event.panEnvelope,
-            keyOffFrame: runtimeKeyOffFrame,
-            fadeoutFrameDecrement: event.fadeoutFrameDecrement,
-            sourceOnsetElapsedFrames: 0
-        )
+        let admission: CSoftwareMixerVoiceAdmissionResult
+        if var birth = preparedBirthIndex >= 0 ? preparedAdapterBirths[Int(preparedBirthIndex)] : immediateBirth {
+            // Repeated and offset schedules own a fresh absolute key-off at the actual dispatch frame.
+            birth.absoluteKeyOffFrame = runtimeKeyOffFrame.map { UInt64($0) }
+            admission = mixer.addPreparedLoopVoice(birth)
+        } else {
+            // Failed off-audio preparation follows the existing exact-frame admission fault.
+            admission = .init(nativeStatus: VTX_C_MIXER_STATUS_INVALID_ARGUMENT, voiceIndex: 0)
+        }
         guard let voiceIndex = admission.voiceIndex else {
             latchAdmissionFailureLocked(admission.failure ?? .invalidArgument, channel: mapping.channelIndex,
                 eventIndex: eventIndex, eventID: eventID, plannedFrame: plannedFrame, source: mapping.source)
-            return RuntimeCMixerTriggerResult(succeeded: false, reason: "mixer_admission_failed",
-                newVoiceIndex: nil, snapshotBefore: snapshotBefore, snapshotAfter: snapshotBefore,
-                channelStopBeforeAdd: nil)
+            return .init(failure: "mixer_admission_failed", at: snapshotBefore)
         }
         mixer.setChannelTag(mapping.channelIndex, forVoiceAt: voiceIndex)
         adapterVoiceStateByEventIndex[eventIndex] = RuntimeCMixerAdapterVoiceState(
@@ -2102,39 +2306,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         )
         adapterEventIndexByChannel[mapping.channelIndex] = eventIndex
         stoppedFrameByChannel.removeValue(forKey: mapping.channelIndex)
-        let snapshotAfter = snapshotLocked()
-        let channelStopBeforeAdd: RuntimeCMixerChannelStopResult?
-        if replacementRampBeforeAdd.rampedVoiceCount > 0 {
-            channelStopBeforeAdd = RuntimeCMixerChannelStopResult(
-                channel: replacementRampBeforeAdd.channel,
-                stoppedVoiceCount: replacementRampBeforeAdd.stoppedVoiceCount,
-                rampedVoiceCount: replacementRampBeforeAdd.rampedVoiceCount,
-                replacementRampFrames: replacementRampBeforeAdd.replacementRampFrames,
-                replacementVoicesOverlap: true,
-                replacementOldVoiceState: replacementRampBeforeAdd.replacementOldVoiceState,
-                replacementRampStartState: replacementRampBeforeAdd.replacementRampStartState,
-                replacementRampTargetGain: replacementRampBeforeAdd.replacementRampTargetGain,
-                replacementNewVoiceIndex: voiceIndex,
-                replacementNewVoiceChannelTag: mapping.channelIndex,
-                replacementGainPanAppliedBeforeRamp: replacementRampBeforeAdd.replacementGainPanAppliedBeforeRamp,
-                replacementStepAppliedBeforeRamp: replacementRampBeforeAdd.replacementStepAppliedBeforeRamp,
-                replacementKeyOffAppliedBeforeRamp: replacementRampBeforeAdd.replacementKeyOffAppliedBeforeRamp,
-                replacementFadeoutAppliedBeforeRamp: replacementRampBeforeAdd.replacementFadeoutAppliedBeforeRamp,
-                snapshotBefore: replacementRampBeforeAdd.snapshotBefore,
-                snapshotAfter: snapshotAfter,
-                reason: replacementRampBeforeAdd.reason
-            )
-        } else {
-            channelStopBeforeAdd = nil
-        }
-        return RuntimeCMixerTriggerResult(
-            succeeded: true,
-            reason: nil,
-            newVoiceIndex: voiceIndex,
-            snapshotBefore: snapshotBefore,
-            snapshotAfter: snapshotAfter,
-            channelStopBeforeAdd: channelStopBeforeAdd
-        )
+        return .init(voice: voiceIndex, before: snapshotBefore, after: snapshotLocked(), replacement: replacement)
     }
 
     func update(channel: Int, controls: AudioChannelControls) {
@@ -2204,7 +2376,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             panning: controls.panning,
             pitchOffsetSemitones: controls.pitchOffsetSemitones
         )
-        guard var voiceState = voiceStateByChannel[channel] else {
+        guard var voiceState = voiceStateByChannel[channel], let sample = directSampleByChannel[channel] else {
             return updateWithoutActiveVoiceLocked(
                 channel: channel,
                 nextControlState: nextControlState,
@@ -2212,8 +2384,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
                 context: context
             )
         }
-        guard voiceState.sample.baseSampleRate.isFinite,
-              voiceState.sample.baseSampleRate > 0 else {
+        guard sample.baseSampleRate.isFinite,
+              sample.baseSampleRate > 0 else {
             return RuntimeCMixerUpdateResult(
                 channel: channel,
                 targetVoiceIndex: voiceState.voiceIndex,
@@ -2237,7 +2409,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         }
         guard let nextSampleStep = playbackStep(
             note: voiceState.note,
-            sample: voiceState.sample,
+            sample: sample,
             pitchOffsetSemitones: nextControlState.pitchOffsetSemitones
         ) else {
             return RuntimeCMixerUpdateResult(
@@ -2284,7 +2456,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             )
         }
 
-        let nextGain = runtimeGain(sample: voiceState.sample, volumeScale: nextControlState.volumeScale)
+        let nextGain = runtimeGain(sample: sample, volumeScale: nextControlState.volumeScale)
         let nextPan = sanitizedPan(nextControlState.panning)
         let scheduledFrame = Int(mixer.currentFrame)
         let currentControlState = controlStateByChannel[channel] ?? defaultControlState(for: channel)
@@ -3153,34 +3325,6 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         return UInt64(runtimeFrame)
     }
 
-    private static func plannedRuntimeFrame(
-        for entry: RuntimeCMixerAdapterEventStorage.OrderEntry,
-        runtimeFrameOffset: Int,
-        loopFrameCount: Int,
-        loopIteration: Int
-    ) -> Int? {
-        let iteration = max(0, loopIteration)
-        let frameAdvance: Int
-        if iteration == 0 || loopFrameCount <= 0 {
-            frameAdvance = 0
-        } else {
-            let multiplied = loopFrameCount.multipliedReportingOverflow(by: iteration)
-            guard !multiplied.overflow else {
-                return nil
-            }
-            frameAdvance = multiplied.partialValue
-        }
-        let advancedFrame = entry.scheduledFrame.addingReportingOverflow(frameAdvance)
-        guard !advancedFrame.overflow else {
-            return nil
-        }
-        let plannedRuntimeFrame = advancedFrame.partialValue.addingReportingOverflow(runtimeFrameOffset)
-        guard !plannedRuntimeFrame.overflow else {
-            return nil
-        }
-        return plannedRuntimeFrame.partialValue
-    }
-
     private static func songEndStopFrame(plannedSongEndFrame: Int?, tailFrames: Int) -> Int? {
         guard let plannedSongEndFrame else {
             return nil
@@ -3193,7 +3337,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     }
 
     private func updateType(gainChanged: Bool, panChanged: Bool, stepChanged: Bool) -> String {
-        let changedCount = [gainChanged, panChanged, stepChanged].filter { $0 }.count
+        let changedCount = (gainChanged ? 1 : 0) + (panChanged ? 1 : 0) + (stepChanged ? 1 : 0)
         if changedCount == 0 {
             return "none"
         }
@@ -3251,14 +3395,12 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         callbackThread: RuntimeCMixerThreadDiagnostics? = nil
     ) -> Bool {
         let safeFrameCount = max(0, frameCount)
-        guard lock.try() else {
-            callbackLockFailureCounter.wrappingAdd(1, ordering: .relaxed)
-            _ = failNativeLoopForUnavailableRenderState()
+        // Synchronous offline/test entry. The Audio Unit has its own exclusive registration.
+        lock.lock()
+        defer { lock.unlock() }
+        guard !hostRendering else {
             clear(outputInterleavedPCM)
             return false
-        }
-        defer {
-            lock.unlock()
         }
         return renderLocked(
             into: outputInterleavedPCM,
@@ -3291,7 +3433,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             return true
         }
         guard safeFrameCount <= maximumRenderFrames,
-              outputInterleavedPCM.count >= safeFrameCount * mixer.config.channelCount else {
+              outputInterleavedPCM.count >= safeFrameCount * renderConfig.channelCount else {
             clear(outputInterleavedPCM)
             captureOutputLocked(outputInterleavedPCM, frameCount: safeFrameCount)
             recordRenderCompletionLocked(
@@ -3308,7 +3450,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             )
             return false
         }
-        if admissionFault != nil || nativeLoopHostFaulted.load(ordering: .acquiring) {
+        if admissionFault != nil {
             clear(outputInterleavedPCM)
             captureOutputLocked(outputInterleavedPCM, frameCount: safeFrameCount)
             return true
@@ -3336,7 +3478,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             callbackThread: callbackThread
         )
         }
-        let sampleCount = safeFrameCount * mixer.config.channelCount
+        let sampleCount = safeFrameCount * renderConfig.channelCount
         applyOutputGain(outputInterleavedPCM, sampleCount: sampleCount)
         captureOutputLocked(outputInterleavedPCM, frameCount: safeFrameCount)
         let callbackIndex = renderCallbackCount &+ 1
@@ -3352,7 +3494,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             outputMetrics: outputMetrics(
                 outputInterleavedPCM,
                 sampleCount: sampleCount,
-                channelCount: mixer.config.channelCount,
+                channelCount: renderConfig.channelCount,
                 callbackStartFrame: callbackStartFrame,
                 callbackIndex: callbackIndex
             ),
@@ -3365,7 +3507,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         lastCaptureSummary = captureBuffer?.capture(
             outputInterleavedPCM,
             frameCount: frameCount,
-            channelCount: mixer.config.channelCount
+            channelCount: renderConfig.channelCount
         )
     }
 
@@ -3443,11 +3585,11 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     }
 
     private func renderQuantumDurationSeconds(frameCount: Int) -> Double {
-        guard mixer.config.sampleRate.isFinite,
-              mixer.config.sampleRate > 0 else {
+        guard renderConfig.sampleRate.isFinite,
+              renderConfig.sampleRate > 0 else {
             return 0
         }
-        return Double(max(0, frameCount)) / mixer.config.sampleRate
+        return Double(max(0, frameCount)) / renderConfig.sampleRate
     }
 
     private func seconds(fromNanoseconds nanoseconds: UInt64) -> Double {
@@ -3540,8 +3682,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             nextAdapterEventScheduleIndex = completedEndIndex
             if admissionFault != nil {
                 // Frames before the failed birth are already valid; never render the failed frame.
-                let firstSilentSample = renderedFrames * mixer.config.channelCount
-                let endSample = frameCount * mixer.config.channelCount
+                let firstSilentSample = renderedFrames * renderConfig.channelCount
+                let endSample = frameCount * renderConfig.channelCount
                 for index in firstSilentSample..<endSample { outputInterleavedPCM[index] = 0 }
                 return
             }
@@ -3652,7 +3794,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         runtimeFrameAtSongEndTailStop = runtimeFrame
         activeVoiceCountAtTailStop = mixer.activeVoiceCount
         loadedVoiceCountAtTailStop = mixer.loadedVoiceCount
-        mixer.clearVoices()
+        mixer.clearRuntimeVoices()
         voiceStateByChannel.removeAll()
         adapterVoiceStateByEventIndex.removeAll()
         adapterEventIndexByChannel.removeAll()
@@ -3674,7 +3816,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         guard safeFrameCount > 0 else {
             return
         }
-        let channelCount = mixer.config.channelCount
+        let channelCount = renderConfig.channelCount
         let sampleOffset = max(0, startFrameOffset) * channelCount
         let sampleCount = safeFrameCount * channelCount
         guard let baseAddress = outputInterleavedPCM.baseAddress,
@@ -3682,7 +3824,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
               sampleOffset + sampleCount <= outputInterleavedPCM.count else {
             return
         }
-        _ = mixer.render(
+        mixer.renderRuntime(
             into: UnsafeMutableBufferPointer(
                 start: baseAddress.advanced(by: sampleOffset),
                 count: sampleCount
@@ -3723,7 +3865,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
                 sustainedVoicesCarried += 1
             }
             if case let .noteTrigger(result) = diagnostic.result {
-                let rampedVoiceCount = result.channelStopBeforeAdd?.rampedVoiceCount ?? 0
+                let rampedVoiceCount = result.replacement?.rampedVoiceCount ?? 0
                 if rampedVoiceCount > 0 {
                     replacementRampCount += 1
                 }
@@ -3763,54 +3905,12 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             atOrderStart: burstSummary.atOrderStart,
             atRowTransition: burstSummary.atRowTransition
         )
-        let voicesCompletingRampDown = Self.uint64Delta(stateAfter.rampDownCompletionCount, stateBefore.rampDownCompletionCount)
         for index in 0..<burstDiagnosticCount {
-            guard let diagnostic = burstDiagnosticScratch[index] else {
-                continue
-            }
-            appliedAdapterEventDiagnostics.record(RuntimeCMixerAppliedAdapterEventDiagnostic(
-                event: diagnostic.event,
-                context: diagnostic.context,
-                plannedRuntimeFrame: diagnostic.plannedRuntimeFrame,
-                appliedFrame: diagnostic.appliedFrame,
-                callbackIndex: diagnostic.callbackIndex,
-                callbackRequestedFrameCount: diagnostic.callbackRequestedFrameCount,
-                callbackStartFrame: diagnostic.callbackStartFrame,
-                callbackEndFrame: diagnostic.callbackEndFrame,
-                inCallbackOffset: diagnostic.inCallbackOffset,
-                eventFrameDelta: diagnostic.eventFrameDelta,
-                eventApplicationTiming: diagnostic.eventApplicationTiming,
-                sameFrameBurstSize: diagnostic.sameFrameBurstSize,
-                sameFrameBurst: RuntimeCMixerSameFrameBurstDiagnostic(
-                    id: burst.id,
-                    eventOrdinal: index + 1,
-                    categoryMask: burst.categoryMask,
-                    affectedChannelSet: burst.affectedChannelSet,
-                    noteTriggerCount: burst.noteTriggerCount,
-                    replacementRampCount: burst.replacementRampCount,
-                    gainPanUpdateCount: burst.gainPanUpdateCount,
-                    stepUpdateCount: burst.stepUpdateCount,
-                    noteCutCount: burst.noteCutCount,
-                    keyOffCount: burst.keyOffCount,
-                    globalVolumeUpdateCount: burst.globalVolumeUpdateCount,
-                    activeVoiceCountBefore: burst.activeVoiceCountBefore,
-                    activeVoiceCountAfter: burst.activeVoiceCountAfter,
-                    loadedVoiceCountBefore: burst.loadedVoiceCountBefore,
-                    loadedVoiceCountAfter: burst.loadedVoiceCountAfter,
-                    voicesEnteringRampDown: burst.voicesEnteringRampDown,
-                    voicesCompletingRampDown: voicesCompletingRampDown,
-                    newVoicesStarted: burst.newVoicesStarted,
-                    sustainedVoicesCarried: burst.sustainedVoicesCarried,
-                    atOrderStart: burst.atOrderStart,
-                    atRowTransition: burst.atRowTransition
-                ),
-                adapterActiveEventIndex: diagnostic.adapterActiveEventIndex,
-                adapterCurrentEventIndexBefore: diagnostic.adapterCurrentEventIndexBefore,
-                adapterCurrentEventIndexAfter: diagnostic.adapterCurrentEventIndexAfter,
-                adapterChannelAssociationRetained: diagnostic.adapterChannelAssociationRetained,
-                adapterSustainedVoiceUpdate: diagnostic.adapterSustainedVoiceUpdate,
-                result: diagnostic.result
-            ))
+            guard var observation = burstDiagnosticScratch[index] else { continue }
+            var detail = burst
+            detail.eventOrdinal = index + 1
+            observation.sameFrameBurst = detail
+            appliedAdapterEventDiagnostics.record(observation)
         }
     }
 
@@ -3859,18 +3959,13 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             case .noteCut, .sourceStop:
                 noteCutCount += 1
             }
-            if event.categories.contains("key_off") {
-                keyOffCount += 1
-            }
-            if event.categories.contains("global_volume_update") {
-                globalVolumeUpdateCount += 1
-            }
-            for category in event.categories {
-                categoryMask |= RuntimeCMixerSameFrameBurstDiagnostic.categoryMask(for: category)
-            }
+            let reference = adapterEventSchedule[index]
+            if reference.hasKeyOff { keyOffCount += 1 }
+            if reference.hasGlobalVolumeUpdate { globalVolumeUpdateCount += 1 }
+            categoryMask |= reference.categoryMask
         }
         if replacementRampCount > 0 {
-            categoryMask |= RuntimeCMixerSameFrameBurstDiagnostic.categoryMask(for: "replacement_stop_ramp")
+            categoryMask |= RuntimeCMixerEventCategories.replacementStopRampCategoryBit
         }
         return RuntimeCMixerSameFrameBurstSummary(
             categoryMask: categoryMask,
@@ -3897,9 +3992,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         callbackStartFrame: UInt64,
         callbackEndFrame: UInt64,
         sameFrameBurstSize: Int
-    ) -> RuntimeCMixerAppliedAdapterEventDiagnostic? {
-        // Both stores and their descriptors are replaced/cleared together under the render lock.
-        // The callback performs one bounded value lookup, with no new allocation or sorting.
+    ) -> RuntimeCMixerEventObservation? {
+        // Both stores and their descriptors stay pinned through the final drain.
         let event = adapterEvent(for: queuedEvent)
         let appliedFrame = mixer.currentFrame
         let appliedFrameInt = appliedFrame <= UInt64(Int.max) ? Int(appliedFrame) : Int.max
@@ -3932,7 +4026,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         case let .noteTrigger(eventIndex, syntheticEvent, mapping):
             let trigger = triggerAdapterEventWithDiagnosticsLocked(
                 syntheticEvent, eventIndex: eventIndex, mapping: mapping,
-                eventID: event.id, plannedFrame: queuedEvent.plannedRuntimeFrame)
+                eventID: event.id, plannedFrame: queuedEvent.plannedRuntimeFrame,
+                preparedBirthIndex: queuedEvent.preparedBirthIndex)
             guard admissionFault == nil else {
                 (latePlannedEventCount, exactFrameAppliedEventCount, callbackBoundaryAppliedEventCount,
                     appliedPlannedEventCount, maxPlannedVsAppliedDelta) = countsBefore
@@ -4034,9 +4129,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             sustainedVoiceUpdate = false
         }
 
-        return RuntimeCMixerAppliedAdapterEventDiagnostic(
-            event: event,
-            context: runtimeTraceContext(for: event),
+        return RuntimeCMixerEventObservation(
+            reference: queuedEvent,
             plannedRuntimeFrame: queuedEvent.plannedRuntimeFrame,
             appliedFrame: appliedFrame,
             callbackIndex: callbackIndex,
@@ -4060,48 +4154,24 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     func render(frameCount: AVAudioFrameCount, ioData: UnsafeMutablePointer<AudioBufferList>) -> OSStatus {
         let safeFrameCount = Int(frameCount)
         let realtimeState = RuntimeCMixerRealtimeState.begin(requestedFrameCount: safeFrameCount)
+        clear(ioData: ioData, frameCount: safeFrameCount)
+        guard renderOwner.compareExchange(expected: 0, desired: 1, ordering: .acquiringAndReleasing).exchanged else {
+            callbackRenderedSilenceDueToUnavailableStateCounter.wrappingAdd(1, ordering: .relaxed)
+            return noErr
+        }
         callbackActiveRenderDepth.wrappingAdd(1, ordering: .relaxed)
         defer {
+            recordCallbackRealtimeDiagnosticsLocked(realtimeState.finish())
+            published.publish(snapshotLocked())
             callbackActiveRenderDepth.wrappingSubtract(1, ordering: .relaxed)
+            renderOwner.store(0, ordering: .releasing)
         }
-
-        // Audio callback safety rules: no AppKit, no parsing, no file I/O, no diagnostics logging, and no
-        // allocation-heavy work. Voice/sample preparation happens on the main side before this callback.
-        clear(ioData: ioData, frameCount: safeFrameCount)
-        guard safeFrameCount > 0 else {
-            recordRealtimeCallbackSample(realtimeState.finish())
-            return noErr
-        }
+        guard safeFrameCount > 0 else { return noErr }
         guard safeFrameCount <= maximumRenderFrames else {
-            recordZeroFillCallback(
-                frameCount: safeFrameCount,
-                callbackThread: realtimeState.callbackThread,
-                realtimeSample: realtimeState.finish()
-            )
+            recordZeroFillCallback(frameCount: safeFrameCount, callbackThread: realtimeState.callbackThread)
             return noErr
         }
-
-        if nativeLoopHostFaulted.load(ordering: .acquiring) { return noErr }
-        let sampleCount = safeFrameCount * mixer.config.channelCount
-        callbackLockAttemptCounter.wrappingAdd(1, ordering: .relaxed)
-        guard lock.try() else {
-            callbackLockFailureCounter.wrappingAdd(1, ordering: .relaxed)
-            callbackSkippedDiagnosticsDueToLockCounter.wrappingAdd(1, ordering: .relaxed)
-            // New Loop cannot replay an obsolete buffer or continue a paused musical clock.
-            // ioData was cleared above; the off-audio host-error getter requests existing stop.
-            if failNativeLoopForUnavailableRenderState() { return noErr }
-            if !admissionSilenced.load(ordering: .acquiring),
-               copyLastCallbackOutputToAudioBuffers(ioData: ioData, frameCount: safeFrameCount) {
-                callbackRenderedFromStaleSnapshotCounter.wrappingAdd(1, ordering: .relaxed)
-            }
-            if admissionSilenced.load(ordering: .acquiring) {
-                clear(ioData: ioData, frameCount: safeFrameCount)
-            }
-            return noErr
-        }
-        defer {
-            lock.unlock()
-        }
+        let sampleCount = safeFrameCount * renderConfig.channelCount
         let rendered = scratchInterleavedPCM.withUnsafeMutableBufferPointer { scratch in
             renderLocked(
                 into: UnsafeMutableBufferPointer(start: scratch.baseAddress, count: sampleCount),
@@ -4110,11 +4180,10 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             )
         }
         if rendered {
-            storeLastCallbackOutputLocked(frameCount: safeFrameCount, sampleCount: sampleCount)
+            lastCallbackOutputFrameCountAtomic.store(UInt64(safeFrameCount), ordering: .relaxed)
             let copyDiagnostics = copyScratchToAudioBuffersLocked(ioData: ioData, frameCount: safeFrameCount)
             recordOutputBufferCopyDiagnosticsLocked(copyDiagnostics)
         }
-        recordCallbackRealtimeDiagnosticsLocked(realtimeState.finish())
         return noErr
     }
 
@@ -4130,7 +4199,6 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         nativeLoopMaximumCallbackFrames.store(0, ordering: .relaxed)
         nativeLoopChannel = nil; nativeLoopOwner = nil; nativeLoopScope = nil
         nativeLoopInstalled.store(false, ordering: .releasing)
-        nativeLoopHostFaulted.store(false, ordering: .relaxed)
         nativeLoopHostFaultConsumed.store(false, ordering: .relaxed)
         nativeLoopRecordsOccurrences = false
         nativeLoopOccurrences = .init(capacity: 0)
@@ -4139,10 +4207,12 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         adapterEventIndexByChannel.removeAll()
         channelSemanticState.removeAll()
         channelSemanticGenerationFrame.removeAll()
+        directSampleByChannel.removeAll()
         controlStateByChannel.removeAll()
         stoppedFrameByChannel.removeAll()
         adapterEventSchedule.removeAll(keepingCapacity: true)
         adapterEventPlanEvents = []
+        retirePreparedAdapterBirths()
         nextAdapterEventScheduleIndex = 0
         adapterEventLoopRange = nil
         adapterEventLoopRuntimeFrameOffset = nil
@@ -4182,37 +4252,11 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         hostOutputTimingGeneration.store(admissionGeneration, ordering: .releasing)
         admissionFault = nil
         admissionFaultConsumed = false
-        // Host is stopped and the cached callback was invalidated above before reopening audio.
+        // The old host has quiesced before reopening audio.
         admissionSilenced.store(false, ordering: .releasing)
     }
 
-    private func recordRealtimeCallbackSample(_ realtimeSample: RuntimeCMixerCallbackCounters.Sample) {
-        callbackLockAttemptCounter.wrappingAdd(1, ordering: .relaxed)
-        guard lock.try() else {
-            callbackLockFailureCounter.wrappingAdd(1, ordering: .relaxed)
-            callbackSkippedDiagnosticsDueToLockCounter.wrappingAdd(1, ordering: .relaxed)
-            return
-        }
-        defer {
-            lock.unlock()
-        }
-        recordCallbackRealtimeDiagnosticsLocked(realtimeSample)
-    }
-
-    private func recordZeroFillCallback(
-        frameCount: Int,
-        callbackThread: RuntimeCMixerThreadDiagnostics? = nil,
-        realtimeSample: RuntimeCMixerCallbackCounters.Sample? = nil
-    ) {
-        callbackLockAttemptCounter.wrappingAdd(1, ordering: .relaxed)
-        guard lock.try() else {
-            callbackLockFailureCounter.wrappingAdd(1, ordering: .relaxed)
-            callbackSkippedDiagnosticsDueToLockCounter.wrappingAdd(1, ordering: .relaxed)
-            return
-        }
-        defer {
-            lock.unlock()
-        }
+    private func recordZeroFillCallback(frameCount: Int, callbackThread: RuntimeCMixerThreadDiagnostics) {
         recordRenderCompletionLocked(
             requestedFrameCount: max(0, frameCount),
             renderedFrameCount: 0,
@@ -4225,13 +4269,9 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             outputMetrics: .silence,
             callbackThread: callbackThread
         )
-        if let realtimeSample {
-            recordCallbackRealtimeDiagnosticsLocked(realtimeSample)
-        }
     }
 
-    private func rampDownReplacementChannelLocked(_ channel: Int, reason: String) -> RuntimeCMixerChannelStopResult {
-        let snapshotBefore = snapshotLocked()
+    private func rampDownReplacementChannelLocked(_ channel: Int) -> RuntimeCMixerReplacementRamp? {
         let currentFrame = mixer.currentFrame
         let adapterVoiceState = adapterEventIndexByChannel[channel].flatMap { adapterVoiceStateByEventIndex[$0] }
         let fallbackVoiceIndex = voiceStateByChannel[channel]?.voiceIndex
@@ -4248,9 +4288,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         } else {
             rampedVoiceCount = 0
         }
-        let replacementRampStartState = rampedVoiceCount > 0
-            ? replacementOldVoiceIndex.flatMap { replacementVoiceState(voiceIndex: $0) }
-            : nil
+        guard rampedVoiceCount > 0 else { return nil }
+        let replacementRampStartState = replacementOldVoiceIndex.flatMap { replacementVoiceState(voiceIndex: $0) }
         let replacementGainPanAppliedBeforeRamp = replacementGainPanAppliedBeforeRamp(
             expected: adapterVoiceState,
             rampStartState: replacementRampStartState,
@@ -4261,25 +4300,10 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             rampStartState: replacementRampStartState,
             sameFrameStepUpdate: sameFrameStepUpdate
         )
-        return RuntimeCMixerChannelStopResult(
-            channel: channel,
-            stoppedVoiceCount: 0,
-            rampedVoiceCount: rampedVoiceCount,
-            replacementRampFrames: CSoftwareMixer.songReplacementRampFrameCount(sampleRate: mixer.config.sampleRate),
-            replacementVoicesOverlap: false,
-            replacementOldVoiceState: replacementOldVoiceState,
-            replacementRampStartState: replacementRampStartState,
-            replacementRampTargetGain: replacementRampStartState?.gainRampTarget,
-            replacementNewVoiceIndex: nil,
-            replacementNewVoiceChannelTag: nil,
-            replacementGainPanAppliedBeforeRamp: replacementGainPanAppliedBeforeRamp,
-            replacementStepAppliedBeforeRamp: replacementStepAppliedBeforeRamp,
-            replacementKeyOffAppliedBeforeRamp: replacementRampStartState.map { !$0.keyOn },
-            replacementFadeoutAppliedBeforeRamp: replacementRampStartState.map { $0.fadeoutValue < 0.999_999 },
-            snapshotBefore: snapshotBefore,
-            snapshotAfter: snapshotLocked(),
-            reason: reason
-        )
+        return .init(channel: channel, rampedVoiceCount: rampedVoiceCount,
+            frames: CSoftwareMixer.songReplacementRampFrameCount(sampleRate: renderConfig.sampleRate),
+            oldVoice: replacementOldVoiceState, rampStart: replacementRampStartState,
+            gainPanApplied: replacementGainPanAppliedBeforeRamp, stepApplied: replacementStepAppliedBeforeRamp)
     }
 
     private func replacementVoiceState(voiceIndex: Int) -> RuntimeCMixerReplacementVoiceState? {
@@ -4329,8 +4353,10 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         let stoppedVoiceCount: Int
         if channel >= 0 && channel <= Int(UInt32.max) {
             stoppedVoiceCount = mixer.stopVoices(channel: channel)
+            directSampleByChannel.removeValue(forKey: channel)
             voiceStateByChannel.removeValue(forKey: channel)
             clearAdapterVoiceState(channel: channel)
+            stoppedFrameByChannel.reserveAdditional(1)
             stoppedFrameByChannel[channel] = mixer.currentFrame
         } else {
             stoppedVoiceCount = 0
@@ -4361,7 +4387,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
-        return snapshotLocked()
+        return hostRendering ? published.read() : snapshotLocked()
     }
 
 #if DEBUG
@@ -4377,7 +4403,6 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             "lastCallbackOutputFrames": lastCallbackOutputFrameCountAtomic.load(ordering: .relaxed),
             "maximumLoopCallbackFrames": nativeLoopMaximumCallbackFrames.load(ordering: .relaxed),
             "nativeLoopInstalled": nativeLoopInstalled.load(ordering: .acquiring) ? 1 : 0,
-            "nativeLoopHostFaulted": nativeLoopHostFaulted.load(ordering: .acquiring) ? 1 : 0,
             "staleOutputCallbacks": callbackRenderedFromStaleSnapshotCounter.load(ordering: .relaxed),
             "unavailableStateSilenceCallbacks": callbackRenderedSilenceDueToUnavailableStateCounter.load(ordering: .relaxed),
             "lifecycleChangesWhileRendering": lifecycleChangeWhileRenderingCounter.load(ordering: .relaxed),
@@ -4396,6 +4421,12 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         defer {
             lock.unlock()
         }
+        body()
+    }
+
+    func withRenderOwnerHeldForTesting(_ body: () -> Void) {
+        precondition(renderOwner.compareExchange(expected: 0, desired: 1, ordering: .acquiringAndReleasing).exchanged)
+        defer { renderOwner.store(0, ordering: .releasing) }
         body()
     }
 
@@ -4474,8 +4505,8 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
                 callbackRenderedSilenceDueToUnavailableStateCount > 0
             : nil
         return RuntimeCMixerRenderSnapshot(
-            sampleRate: mixer.config.sampleRate,
-            channelCount: mixer.config.channelCount,
+            sampleRate: renderConfig.sampleRate,
+            channelCount: renderConfig.channelCount,
             activeVoiceCount: mixer.activeVoiceCount,
             loadedVoiceCount: mixer.loadedVoiceCount,
             scheduledVoiceCount: 0,
@@ -4566,9 +4597,9 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             lastOutputRMS: lastOutputRMS,
             outputDiscontinuityThreshold: Self.outputDiscontinuityThreshold,
             outputDiscontinuityCount: outputDiscontinuityCount,
-            outputDiscontinuityThresholdCounts: outputDiscontinuityThresholdCountsLocked(),
+            count025: outputDiscontinuityCount025, count035: outputDiscontinuityCount035, count050: outputDiscontinuityCount050,
             maxOutputAdjacentSampleJump: maxOutputAdjacentSampleJump,
-            topOutputAdjacentSampleJumps: topOutputAdjacentSampleJumps.values,
+            topOutputAdjacentSampleJumpsStorage: topOutputAdjacentSampleJumps,
             lastOutputDiscontinuitySampleJump: lastOutputDiscontinuitySampleJump,
             lastOutputDiscontinuityCallbackIndex: lastOutputDiscontinuityCallbackIndex,
             lastOutputDiscontinuityRuntimeFrame: lastOutputDiscontinuityRuntimeFrame,
@@ -4576,7 +4607,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             lastOutputDiscontinuityChannelIndex: lastOutputDiscontinuityChannelIndex,
             outputPeakWarningThreshold: Self.outputPeakWarningThreshold,
             outputPeakWarningSampleCount: outputPeakWarningSampleCount,
-            topOutputPeaks: topOutputPeaks.values,
+            topOutputPeaksStorage: topOutputPeaks,
             overrangeSampleCount: overrangeSampleCount,
             clippingSampleCount: clippingSampleCount,
             clippingDetected: clippingSampleCount > 0,
@@ -4624,15 +4655,6 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             rampDownCompletionCount: mixer.rampDownCompletionCount,
             abruptRampDownStopCount: mixer.abruptRampDownStopCount
         )
-    }
-
-    private func outputDiscontinuityThresholdCountsLocked() -> [RuntimeCMixerDiscontinuityThresholdCount] {
-        [
-            RuntimeCMixerDiscontinuityThresholdCount(threshold: 0.25, count: outputDiscontinuityCount025),
-            RuntimeCMixerDiscontinuityThresholdCount(threshold: 0.35, count: outputDiscontinuityCount035),
-            RuntimeCMixerDiscontinuityThresholdCount(threshold: 0.50, count: outputDiscontinuityCount050),
-            RuntimeCMixerDiscontinuityThresholdCount(threshold: Self.outputDiscontinuityThreshold, count: outputDiscontinuityCount)
-        ]
     }
 
     private func recordRenderCompletionLocked(
@@ -4716,14 +4738,14 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
     }
 
     private func insertTopOutputAdjacentSampleJumpLocked(_ row: RuntimeCMixerTopOutputSampleJump) {
-        topOutputAdjacentSampleJumps.record(row, precedes: topOutputAdjacentSampleJumpPrecedes)
+        topOutputAdjacentSampleJumps.record(row, precedes: Self.topOutputAdjacentSampleJumpPrecedes)
     }
 
     private func insertTopOutputPeakLocked(_ row: RuntimeCMixerTopOutputPeak) {
-        topOutputPeaks.record(row, precedes: topOutputPeakPrecedes)
+        topOutputPeaks.record(row, precedes: Self.topOutputPeakPrecedes)
     }
 
-    private func topOutputAdjacentSampleJumpPrecedes(
+    private static func topOutputAdjacentSampleJumpPrecedes(
         _ lhs: RuntimeCMixerTopOutputSampleJump,
         _ rhs: RuntimeCMixerTopOutputSampleJump
     ) -> Bool {
@@ -4736,7 +4758,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         return lhs.channelIndex < rhs.channelIndex
     }
 
-    private func topOutputPeakPrecedes(
+    private static func topOutputPeakPrecedes(
         _ lhs: RuntimeCMixerTopOutputPeak,
         _ rhs: RuntimeCMixerTopOutputPeak
     ) -> Bool {
@@ -4902,7 +4924,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
             note: note,
             sample: sample,
             pitchOffsetSemitones: pitchOffsetSemitones,
-            outputSampleRate: mixer.config.sampleRate
+            outputSampleRate: renderConfig.sampleRate
         ).playbackRate
         return step.isFinite && step > 0 ? step : nil
     }
@@ -4983,98 +5005,12 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
 
     private func clear(ioData: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
         let buffers = UnsafeMutableAudioBufferListPointer(ioData)
-        for buffer in buffers {
-            guard let data = buffer.mData else {
-                continue
-            }
-            let availableSampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-            let requestedSampleCount = max(0, frameCount) * max(1, Int(buffer.mNumberChannels))
-            let sampleCount = min(availableSampleCount, requestedSampleCount)
-            let output = data.assumingMemoryBound(to: Float.self)
-            for sampleIndex in 0..<sampleCount {
-                output[sampleIndex] = 0
-            }
+        for index in 0..<min(2, buffers.count) {
+            let buffer = buffers[index]
+            guard let data = buffer.mData else { continue }
+            let samples = min(frameCount, max(16_384, maximumRenderFrames)) * min(2, max(1, Int(buffer.mNumberChannels)))
+            memset(data, 0, min(Int(buffer.mDataByteSize), samples * MemoryLayout<Float>.stride))
         }
-    }
-
-    private func storeLastCallbackOutputLocked(frameCount: Int, sampleCount: Int) {
-        let safeSampleCount = min(max(0, sampleCount), scratchInterleavedPCM.count, lastCallbackOutputInterleavedPCM.count)
-        guard safeSampleCount > 0 else {
-            lastCallbackOutputFrameCountAtomic.store(0, ordering: .relaxed)
-            return
-        }
-        for index in 0..<safeSampleCount {
-            lastCallbackOutputInterleavedPCM[index] = scratchInterleavedPCM[index]
-        }
-        let storedFrameCount = min(max(0, frameCount), safeSampleCount / max(1, mixer.config.channelCount))
-        lastCallbackOutputFrameCountAtomic.store(UInt64(storedFrameCount), ordering: .relaxed)
-    }
-
-    private func copyLastCallbackOutputToAudioBuffers(
-        ioData: UnsafeMutablePointer<AudioBufferList>,
-        frameCount: Int
-    ) -> Bool {
-        let channelCount = mixer.config.channelCount
-        let availableFrameCount = min(
-            Int(clamping: lastCallbackOutputFrameCountAtomic.load(ordering: .relaxed)),
-            maximumRenderFrames
-        )
-        guard frameCount > 0,
-              channelCount > 0,
-              availableFrameCount > 0 else {
-            clear(ioData: ioData, frameCount: frameCount)
-            callbackRenderedSilenceDueToUnavailableStateCounter.wrappingAdd(1, ordering: .relaxed)
-            return false
-        }
-
-        let buffers = UnsafeMutableAudioBufferListPointer(ioData)
-        var copiedSampleCount = 0
-        if buffers.count == 1,
-           let data = buffers[0].mData,
-           Int(buffers[0].mNumberChannels) == channelCount {
-            let availableSampleCount = Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.size
-            let requestedSampleCount = max(0, frameCount) * channelCount
-            let sampleCount = min(availableSampleCount, requestedSampleCount)
-            let output = data.assumingMemoryBound(to: Float.self)
-            for frame in 0..<max(0, frameCount) {
-                let sourceFrame = frame % availableFrameCount
-                for channel in 0..<channelCount {
-                    let outputIndex = frame * channelCount + channel
-                    guard outputIndex < sampleCount else {
-                        break
-                    }
-                    output[outputIndex] = lastCallbackOutputInterleavedPCM[(sourceFrame * channelCount) + channel]
-                    copiedSampleCount += 1
-                }
-            }
-            return copiedSampleCount > 0
-        }
-
-        for (bufferIndex, buffer) in buffers.enumerated() {
-            guard let data = buffer.mData else {
-                continue
-            }
-            let bufferChannelCount = max(1, Int(buffer.mNumberChannels))
-            let availableSampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-            let output = data.assumingMemoryBound(to: Float.self)
-            for frame in 0..<max(0, frameCount) {
-                let sourceFrame = frame % availableFrameCount
-                for bufferChannel in 0..<bufferChannelCount {
-                    let outputIndex = frame * bufferChannelCount + bufferChannel
-                    guard outputIndex < availableSampleCount else {
-                        break
-                    }
-                    let sourceChannel = buffers.count == channelCount ? bufferIndex : bufferChannel
-                    output[outputIndex] = sourceChannel < channelCount
-                        ? lastCallbackOutputInterleavedPCM[(sourceFrame * channelCount) + sourceChannel]
-                        : 0
-                    if sourceChannel < channelCount {
-                        copiedSampleCount += 1
-                    }
-                }
-            }
-        }
-        return copiedSampleCount > 0
     }
 
     private func copyScratchToAudioBuffersLocked(
@@ -5082,7 +5018,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         frameCount: Int
     ) -> RuntimeCMixerOutputBufferCopyDiagnostics {
         let buffers = UnsafeMutableAudioBufferListPointer(ioData)
-        let channelCount = mixer.config.channelCount
+        let channelCount = renderConfig.channelCount
         let captureSummary = callbackDiagnostics.outputBufferVerificationEnabled
             ? lastCaptureSummary
             : nil
@@ -5117,12 +5053,13 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
         var partialCopy = false
         var outputChannelCount = 0
         let collectSummaries = callbackDiagnostics.outputBufferVerificationEnabled
-        for (bufferIndex, buffer) in buffers.enumerated() {
+        for bufferIndex in 0..<min(2, buffers.count) {
+            let buffer = buffers[bufferIndex]
             guard let data = buffer.mData else {
                 partialCopy = true
                 continue
             }
-            let bufferChannelCount = max(1, Int(buffer.mNumberChannels))
+            let bufferChannelCount = min(2, max(1, Int(buffer.mNumberChannels)))
             outputChannelCount += bufferChannelCount
             let availableSampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
             copiedFrameCount = min(copiedFrameCount, availableSampleCount / bufferChannelCount)
@@ -5177,7 +5114,7 @@ final class RuntimeCMixerRenderCore: RuntimeLoopNativeDeliverySink, @unchecked S
                     guard let data = buffer.mData else {
                         continue
                     }
-                    let bufferChannelCount = max(1, Int(buffer.mNumberChannels))
+                    let bufferChannelCount = min(2, max(1, Int(buffer.mNumberChannels)))
                     let availableSampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
                     let outputIndex = frame * bufferChannelCount
                     guard outputIndex < availableSampleCount else {

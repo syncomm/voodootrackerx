@@ -1,3 +1,4 @@
+import AudioToolbox
 import Darwin
 import Foundation
 import XCTest
@@ -808,4 +809,228 @@ private final class LoopRestartTraceRecorder: RuntimeCMixerTraceWriting {
     var events = [RuntimeCMixerTraceEvent]()
     func record(_ event: RuntimeCMixerTraceEvent) { events.append(event) }
     func flush() {}
+}
+
+// Exercise the production refcon and control paths without changing the system
+// output route or requiring a device to fabricate a teardown error.
+private final class RuntimeUnitFixture {
+    var stopStatus: OSStatus = noErr
+    var disposalStatus: OSStatus = noErr
+    var startStatus: OSStatus = noErr
+    var onStart: (() -> Void)?
+    var stopCalls = 0, disposalCalls = 0, creates = 0
+    private var callbacks: [AURenderCallbackStruct] = []
+    private(set) var contexts: [RuntimeCMixerCallbackContext] = []
+
+    func calls() -> RuntimeCMixerUnitCalls {
+        var calls = RuntimeCMixerUnitCalls()
+        calls.create = { [self] unit in
+            creates += 1
+            unit.pointee = AudioUnit(bitPattern: creates)
+            return noErr
+        }
+        calls.setFormat = { _, _ in noErr }
+        calls.initialize = { _ in noErr }
+        calls.capacity = { _ in 512 }
+        calls.install = { [self] _, callback in
+            callbacks.append(callback)
+            // Simulate an outstanding system-owned callback across replacement.
+            contexts.append(Unmanaged<RuntimeCMixerCallbackContext>.fromOpaque(callback.inputProcRefCon!).takeUnretainedValue())
+            return noErr
+        }
+        calls.start = { [self] _ in onStart?(); return startStatus }
+        calls.stop = { [self] _ in stopCalls += 1; return stopStatus }
+        calls.uninitialize = { _ in noErr }
+        calls.dispose = { [self] _ in disposalCalls += 1; return disposalStatus }
+        return calls
+    }
+
+    func dropFixturePins() { contexts.removeAll() }
+
+    func pull(_ index: Int, rejected: Bool) {
+        var flags = AudioUnitRenderActionFlags()
+        var timestamp = AudioTimeStamp()
+        var pcm = Array(repeating: Float(-1), count: 32)
+        let callback = callbacks[index]
+        pcm.withUnsafeMutableBytes { buffer in
+            var list = AudioBufferList(mNumberBuffers: 1,
+                mBuffers: .init(mNumberChannels: 1, mDataByteSize: UInt32(buffer.count), mData: buffer.baseAddress))
+            XCTAssertEqual(callback.inputProc!(callback.inputProcRefCon!, &flags, &timestamp, 0, 32, &list), noErr)
+        }
+        XCTAssertEqual(flags.contains(.unitRenderAction_OutputIsSilence), rejected)
+        if rejected { XCTAssertTrue(pcm.allSatisfy { $0 == 0 }) }
+        else { XCTAssertTrue(pcm.contains { $0 != 0 }) }
+    }
+}
+
+extension LoopEngineLifecycleTests {
+    @MainActor
+    func testRegistrationOverlapStopsOnceAndStaleCallbackCannotEnterRestart() throws {
+        for loop in [false, true] {
+            let unit = RuntimeUnitFixture()
+            let output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, unitCalls: unit.calls())
+            let engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false)
+            defer { engine.stop(); engine.load(song: nil) }
+            var faults = [RuntimeCMixerHostFailure]()
+            engine.playbackHostDidFail = { faults.append($0) }
+            engine.load(song: song(), loopEnabled: loop)
+            engine.play(from: nil, loopEnabled: loop, timingSession: nil)
+            XCTAssertTrue(engine.state.isPlaying)
+            let first = try XCTUnwrap(unit.contexts.first)
+            unit.pull(0, rejected: false)
+            XCTAssertTrue(first.claim())
+            unit.pull(0, rejected: true)
+            first.finish()
+            unit.pull(0, rejected: true)
+            engine.advanceOneTick()
+            XCTAssertFalse(engine.state.isPlaying)
+            XCTAssertEqual(faults.map(\.registration), [first.generation])
+            XCTAssertEqual(faults.first?.reason, .overlap)
+            XCTAssertEqual(faults.first?.lastPublishedNativeFrame, 32)
+            engine.play(from: nil, loopEnabled: loop, timingSession: nil)
+            XCTAssertTrue(engine.state.isPlaying)
+            XCTAssertEqual(unit.contexts.count, 2)
+            XCTAssertEqual(unit.creates, 1)
+            unit.pull(0, rejected: true)
+            unit.pull(1, rejected: false)
+            engine.advanceOneTick()
+            XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+            XCTAssertTrue(engine.state.isPlaying)
+            XCTAssertEqual(faults.count, 1)
+        }
+    }
+
+    @MainActor
+    func testFailedStopAndDisposalHoldNativeOwnerUntilConfirmedRetirement() throws {
+        let unit = RuntimeUnitFixture()
+        let output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, unitCalls: unit.calls())
+        let engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false)
+        defer { unit.stopStatus = noErr; unit.disposalStatus = noErr; engine.stop(); engine.load(song: nil) }
+        var faults = [RuntimeCMixerHostFailure]()
+        engine.playbackHostDidFail = { faults.append($0) }
+        engine.load(song: song(), loopEnabled: true)
+        engine.play(from: nil, loopEnabled: true, timingSession: nil)
+        let first = try XCTUnwrap(unit.contexts.first)
+        unit.pull(0, rejected: false)
+        unit.stopStatus = -123
+        engine.pause()
+        XCTAssertTrue(output.hostRetirementPending)
+        XCTAssertTrue(output.hasRuntimeUserLoop)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+        XCTAssertEqual(faults.map(\.status), [-123])
+        XCTAssertEqual(faults.first?.registration, first.generation)
+        unit.pull(0, rejected: true)
+        engine.play(from: nil, loopEnabled: true, timingSession: nil)
+        XCTAssertFalse(engine.state.isPlaying)
+        XCTAssertEqual(unit.disposalCalls, 0)
+        unit.stopStatus = noErr
+        unit.disposalStatus = -456
+        engine.play(from: nil, loopEnabled: true, timingSession: nil)
+        XCTAssertFalse(engine.state.isPlaying)
+        XCTAssertEqual(unit.disposalCalls, 1)
+        XCTAssertEqual(unit.creates, 1)
+        XCTAssertTrue(output.hasRuntimeUserLoop)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+        XCTAssertEqual(faults.count, 1)
+        unit.disposalStatus = noErr
+        engine.play(from: nil, loopEnabled: true, timingSession: nil)
+        XCTAssertTrue(engine.state.isPlaying)
+        XCTAssertEqual(unit.creates, 2)
+        XCTAssertEqual(unit.disposalCalls, 2)
+        XCTAssertFalse(output.hostRetirementPending)
+        unit.pull(0, rejected: true)
+        unit.pull(1, rejected: false)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+
+        // Exercise disposal failure as the *first* failure, during source replacement.
+        unit.disposalStatus = -789
+        engine.userLoopPlaybackDidFail = { _ in XCTFail("Duplicate failure on speculative preparation") }
+        engine.load(song: song(note: 57), loopEnabled: true)
+        XCTAssertTrue(output.hostRetirementPending)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+        XCTAssertEqual(faults.map(\.reason), [.stop, .dispose])
+        XCTAssertEqual(faults.last?.registration, unit.contexts[1].generation)
+        unit.pull(1, rejected: true)
+        engine.play(from: nil, loopEnabled: true, timingSession: nil)
+        XCTAssertFalse(engine.state.isPlaying)
+        XCTAssertEqual(unit.creates, 2)
+        unit.disposalStatus = noErr
+        engine.play(from: nil, loopEnabled: true, timingSession: nil)
+        XCTAssertTrue(engine.state.isPlaying)
+        unit.pull(1, rejected: true)
+        unit.pull(2, rejected: false)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+        XCTAssertEqual(faults.count, 2)
+    }
+
+    @MainActor
+    func testClosedInFlightBorrowDefersResetAndFailedStartNeverReopensRegistration() throws {
+        let unit = RuntimeUnitFixture()
+        let output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, unitCalls: unit.calls())
+        let engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false)
+        defer { engine.stop(); engine.load(song: nil) }
+        var faults = [RuntimeCMixerHostFailure]()
+        engine.playbackHostDidFail = { faults.append($0) }
+        engine.load(song: song())
+        unit.startStatus = -42
+        unit.onStart = { [unowned unit] in unit.pull(0, rejected: false) }
+        engine.play(from: nil)
+        XCTAssertFalse(engine.state.isPlaying)
+        XCTAssertEqual(faults.map(\.status), [-42])
+        unit.onStart = nil
+        unit.startStatus = noErr
+        engine.play(from: nil)
+        let active = try XCTUnwrap(unit.contexts.last)
+        unit.pull(0, rejected: true)
+        unit.pull(1, rejected: false)
+        XCTAssertTrue(active.claim())
+        engine.stop()
+        XCTAssertTrue(output.hostRetirementPending)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+        XCTAssertEqual(unit.disposalCalls, 1)
+        unit.pull(1, rejected: true)
+        engine.play(from: nil)
+        XCTAssertFalse(engine.state.isPlaying)
+        XCTAssertEqual(unit.creates, 2)
+        active.finish()
+        engine.play(from: nil)
+        XCTAssertTrue(engine.state.isPlaying)
+        XCTAssertEqual(unit.creates, 3)
+        unit.pull(2, rejected: false)
+        XCTAssertEqual(output.runtimePlaybackHead()?.runtimeFrame, 32)
+        XCTAssertEqual(faults.map(\.reason), [.start, .stop])
+    }
+
+    @MainActor
+    func testFailedOwnerTeardownKeepsOneClosedRegistrationUntilSafeRetry() {
+        let unit = RuntimeUnitFixture()
+        weak var abandoned: RuntimeCMixerCallbackContext?
+        do {
+            let output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, unitCalls: unit.calls())
+            let engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false)
+            engine.load(song: song(), loopEnabled: true)
+            engine.play(from: nil, loopEnabled: true, timingSession: nil)
+            XCTAssertTrue(engine.state.isPlaying)
+            abandoned = unit.contexts.first
+            unit.dropFixturePins()
+            unit.stopStatus = -123
+            withExtendedLifetime(engine) {}
+        }
+        let next = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, unitCalls: unit.calls())
+        defer { unit.stopStatus = noErr; _ = next.prepareRuntimeUserLoopCallbackCapacity(); next.reset() }
+        XCTAssertEqual(unit.stopCalls, 1)
+        for _ in 0..<4 {
+            XCTAssertNil(next.prepareRuntimeUserLoopCallbackCapacity())
+            XCTAssertEqual(unit.creates, 1)
+            XCTAssertNotNil(abandoned)
+            if abandoned != nil { unit.pull(0, rejected: true) }
+        }
+        XCTAssertEqual(unit.stopCalls, 5)
+        XCTAssertEqual(unit.disposalCalls, 0)
+        unit.stopStatus = noErr
+        XCTAssertEqual(next.prepareRuntimeUserLoopCallbackCapacity(), 512)
+        XCTAssertNil(abandoned)
+        XCTAssertEqual(unit.creates, 2)
+        XCTAssertEqual(unit.disposalCalls, 1)
+    }
 }

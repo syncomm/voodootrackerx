@@ -121,7 +121,9 @@ final class RuntimeCMixerCaptureBuffer {
     let config: MixerRenderConfig
     let frameLimit: Int
 
-    private var interleavedPCM: [Float]
+    // One admitted writer, no escaping storage. Writing and reset require
+    // host quiescence. Avoid first-use Swift access tracking on the audio thread.
+    @exclusivity(unchecked) private var interleavedPCM: [Float]
     private var capturedFrameCount = 0
     private var truncated = false
     private var outputPeak = Float(0)
@@ -240,7 +242,11 @@ final class RuntimeCMixerCaptureBuffer {
             block: MixerRenderBlock(
                 config: config,
                 frameCount: capturedFrameCount,
-                interleavedPCM: Array(interleavedPCM.prefix(sampleCount))
+                // A retained, full-length receipt must not share the next
+                // generation's writable buffer and force CoW on its first pull.
+                interleavedPCM: interleavedPCM.withUnsafeBufferPointer {
+                    Array(UnsafeBufferPointer(rebasing: $0.prefix(sampleCount)))
+                }
             )
         )
     }

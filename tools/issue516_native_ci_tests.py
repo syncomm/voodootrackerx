@@ -176,7 +176,7 @@ class NativeAppReleaseCountTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="vtx-native-app-count-", dir="/private/tmp")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.cases = [f"BaselineTests/testCase{i}" for i in range(1908)] + [
+        self.cases = [f"BaselineTests/testCase{i}" for i in range(1906)] + [
             "ClearSongDataAdmissionTests/" + method for method in [
                 "testClearedExactSparsePaletteExportsAndReopensWithIdenticalPCMSelection",
                 "testExactSparsePCMAndRetainedNeutralInstrumentsKeepExistingBridgeEligibility",
@@ -192,8 +192,17 @@ class NativeAppReleaseCountTests(unittest.TestCase):
             "RuntimeCMixerTests/testLogicalPanSustainReleaseSharesExactCoreFramesTargetsAndPCM",
             "RuntimeCMixerTests/testWarmVolumeResetSharesExactCoreFramesTargetsAndRetainedSource",
             "RuntimeLoopNativeBatchStoragePCMTests/testFinitePostSongTargetsMatchOfflineAtSelectedOriginAndClearExactlyOnce",
+            "LoopEngineLifecycleTests/testRegistrationOverlapStopsOnceAndStaleCallbackCannotEnterRestart",
+            "LoopEngineLifecycleTests/testFailedStopAndDisposalHoldNativeOwnerUntilConfirmedRetirement",
+            "LoopEngineLifecycleTests/testClosedInFlightBorrowDefersResetAndFailedStartNeverReopensRegistration",
+            "LoopEngineLifecycleTests/testFailedOwnerTeardownKeepsOneClosedRegistrationUntilSafeRetry",
+            "RuntimeCMixerTests/testRuntimeCMixerCoreAudioCallbackAdvancesUnderInspectionContention",
+            "RuntimeCMixerTests/testRuntimeCMixerCoreAudioOverlapSilencesWithoutReplayingOrAdvancing",
+            "RuntimeCMixerTests/testRuntimeCMixerConcurrentInspectionReadsOnlyCompletedQuantum",
+            "RuntimeLoopNativeBatchStoragePCMTests/testPreparedFullPlanBirthPreservesOffsetEnvelopeAndNativeOwnerAcrossReplacement",
+            "RuntimeLoopNativeBatchStoragePCMTests/testLegacyLoopReusesBirthAndDescriptorStorageAfterPartialFirstCycle",
         ]
-        self.summary = dict(totalTestCount=1920, passedTests=1920, failedTests=0,
+        self.summary = dict(totalTestCount=1927, passedTests=1927, failedTests=0,
                             skippedTests=0, expectedFailures=0)
         self.tests = {"devices": [{"architecture": "arm64"}], "testNodes": [
             {"nodeType": "Test Case", "result": "Passed", "nodeIdentifier": case + "()"}
@@ -206,14 +215,14 @@ class NativeAppReleaseCountTests(unittest.TestCase):
             return HELPER.result_cases(self.root / "release-app.xcresult", HELPER.APP_RELEASE_COUNT, self.cases)
 
     def test_full_count_includes_admission_keymap_pan_q8_and_logical_release(self):
-        self.assertEqual(HELPER.APP_RELEASE_COUNT, 1920)
+        self.assertEqual(HELPER.APP_RELEASE_COUNT, 1927)
         self.assertEqual(self.validate(self.summary, self.tests), self.cases)
 
     def test_missing_duplicate_failed_skipped_unexpected_and_non_native_cases_fail_closed(self):
         invalid = []
-        for missing in [1, 2, 9]:
+        for missing in [1, 2, 7, 9]:
             summary, tests = copy.deepcopy(self.summary), copy.deepcopy(self.tests)
-            summary.update(totalTestCount=1920 - missing, passedTests=1920 - missing)
+            summary.update(totalTestCount=1927 - missing, passedTests=1927 - missing)
             tests["testNodes"] = tests["testNodes"][:-missing]
             invalid.append((summary, tests))
         duplicate = copy.deepcopy(self.tests)

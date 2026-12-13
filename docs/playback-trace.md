@@ -562,25 +562,23 @@ sample rate. If the buffer fills, trace rows use
 `runtimeAction == "capture_written"`. Failed writes use
 `runtimeAction == "capture_write_failed"`.
 
-The normal no-event callback real-time inventory is intentionally narrow: it renders
-through the preallocated C mixer wrapper, applies runtime gain into a reused
-interleaved scratch buffer, optionally copies into a bounded in-memory capture
-buffer, copies into the selected host's output buffers, and updates
-preallocated counters and fixed-capacity diagnostic buffers. It does not
-perform file I/O, call AppKit, parse module data, enqueue trace writes, grow
-diagnostic arrays, or mutate diagnostic dictionaries. Shared runtime state is
-entered with a single non-blocking render-core lock attempt for the normal
-CoreAudio render/copy/counter update path; the callback never waits on that
-lock. If the callback cannot enter and a previous valid callback output block
-exists, it copies that stale block to the host output buffer and reports
-`callbackRenderedFromStaleSnapshotCount`. If no previous output is available,
-it renders silence, increments
-`callbackRenderedSilenceDueToUnavailableStateCount`, leaves
-`callbackSkippedAudioDueToLockCount` at zero because the host buffer was still
-filled, and reports `callbackLockFailureAudioImpact=true`. Adapter-event diagnostics are drained
-outside the callback with a non-blocking attempt; if the drain cannot enter the
-render core, `callbackSkippedDiagnosticsDueToLockCount` is incremented instead
-of blocking the render thread.
+The DefaultOutput song callback borrows one registration and advances the C
+clock only for admitted work. It renders into reusable interleaved scratch,
+applies gain, optionally captures into preallocated storage and copies into
+mono or stereo host buffers. Each completed pull publishes an inspection
+snapshot through three fixed slots. Readers serialize with one another.
+Holding the inspection lock leaves the renderer free to deliver the next block.
+
+Overlapping, revoked and late pulls return silence without rendering. Genuine
+overlap closes that registration to further work and reports a host failure
+on the control side. Stop closes admission before teardown. Failed Stop or
+disposal keeps the registration and its owners alive and blocks restart until
+quiescence and retirement succeed. The legacy lock-attempt, lock-failure and
+stale-output fields remain readable for comparison and stay zero on this path.
+A busy control-side diagnostic drain can still increment
+`callbackSkippedDiagnosticsDueToLockCount`. Trace writes stay off audio.
+Expansion of the applied event ring and capture export follow host quiescence.
+
 Adapter-event callback diagnostics are written into a fixed-capacity ring
 buffer and drained outside the callback; if the ring fills, diagnostics are
 dropped and summarized with `callbackDiagnosticDropCount` rather than allocating
@@ -747,13 +745,10 @@ is not a mitigation and should be used only for local diagnostics.
 
 Render callback diagnostics are collected in memory and surfaced on later
 main-side trace events. The audio callback does not write trace files, call
-AppKit, parse module data, or allocate large diagnostic structures. Lock
-contention that prevents the render callback from entering the mixer may still
-produce silence before all counters can be updated, so treat the counters as
-diagnostic evidence rather than a complete real-time profiler.
-Runtime live output capture follows the same rule: the callback only performs a
-bounded copy into preallocated storage, and disk writes are deferred outside the
-real-time path.
+AppKit, parse module data or construct diagnostic arrays. Registration-level
+rejections never enter the mixer, so its counters alone cannot establish host
+delivery. Runtime capture copies into preallocated storage. Disk writes follow
+host quiescence.
 
 Row transition breadcrumbs use `runtimeAction == "row_transition"` and include
 the current order, pattern, row, tick, active/loaded voice counts, render
@@ -818,9 +813,8 @@ the output buffer received the same samples that runtime capture recorded; any
 mismatch points past C mixer DSP and toward callback/output delivery.
 
 When the CoreAudio C mixer host is running, tracker-follow and row-transition
-trace breadcrumbs use the callback-published sample-time frame instead of taking
-a render-core snapshot. This keeps long-run follow diagnostics available without
-letting main-thread UI/trace publication contend with the render callback lock.
+trace breadcrumbs use the callback-published sample-time frame. The UI can
+observe this frame independently of the diagnostic snapshot slots.
 The summary reports published follow event count, approximate publication rate,
 frame span, and published-follow-vs-C-mixer deltas for long-run drift checks.
 
@@ -995,8 +989,9 @@ index built once by frame, action priority and event identity. Identical keys
 retain writer order. Offset overflow and negative prefixes are rejected before
 installation. Loop references resolve through the retained loop range; queue
 replacement, clear and reset remove references before releasing their storage,
-under the existing render lock. Callback lookup is bounded and adds no allocation
-or sorting. Existing loop-continuation and callback-safety debt remain separate.
+after the host quiesces. Prepared births pin shared PCM and envelope storage.
+The callback translates the immutable loop template by frame offset and records
+event references for later expansion. See the [ownership contract](design/song-callback-ownership.md).
 
 Cold plan construction uses separate lightweight ordering records: scheduled
 frame, synthetic tick, action priority, source order, source row, event identity,

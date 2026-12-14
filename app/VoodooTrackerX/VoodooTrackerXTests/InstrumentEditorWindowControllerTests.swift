@@ -387,14 +387,13 @@ final class InstrumentEditorWindowControllerTests: XCTestCase {
     func testSelectionPreviewLifecycleUsesOneCancellationPath() {
         var onScreenCancelCount = 0
         var fallbackCancelCount = 0
-        for (onScreenNote, activePreview) in [(true, true), (false, true), (false, false)] {
+        for onScreenNote in [true, false] {
             InstrumentEditorPreviewLifecycle.cancelForSelectionChange(
                 cancelOnScreenNote: { onScreenCancelCount += 1; return onScreenNote },
-                hasActivePreview: { activePreview },
                 cancelPreview: { fallbackCancelCount += 1 }
             )
         }
-        XCTAssertEqual(onScreenCancelCount, 3)
+        XCTAssertEqual(onScreenCancelCount, 2)
         XCTAssertEqual(fallbackCancelCount, 2)
     }
 

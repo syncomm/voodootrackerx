@@ -2096,6 +2096,125 @@ final class BlankTrackerDocumentTests: XCTestCase {
         XCTAssertEqual(unavailableLifecycle.activate(), .start)
     }
 
+    func testPersistentPreviewDeclicksReleaseAndReplacementAtBothRates() throws {
+        for rate in [44_100.0, 48_000.0] {
+            let held = try makePreviewEvent(
+                trackerKey: "z", selectedOctave: 4, samplePanning: 0, baseSampleRate: rate,
+                previewPCM: [1, 0.75, 0.5, 0.5],
+                previewLoop: MixerSampleLoop(mode: .forward, startFrame: 2, endFrame: 4)
+            )
+            let percussion = try makePreviewEvent(
+                trackerKey: "q", selectedOctave: 4, samplePanning: 255, baseSampleRate: rate,
+                previewPCM: [-1, 0.5, -0.25, 0.125, 0, 0]
+            )
+            let gain = RuntimeCMixerOutputPolicy.defaultPolicy.outputGain
+            let rampFrames = rate == 44_100 ? 88 : 96
+            let heldFrames = 128
+            let expectedHeld = [gain, 0.75 * gain] + Array(repeating: 0.5 * gain, count: heldFrames - 2)
+            let expectedRamp = (0..<rampFrames).map { (0.5 * gain) * (Float(rampFrames - 1 - $0) / Float(rampFrames - 1)) }
+
+            for replacement in [false, true] {
+                for quanta in [[rampFrames + 17], [1, 7, 13, rampFrames - 21, 17]] {
+                    let handoff = EditorNoteAuditionPreviewCommandHandoff(sampleRate: rate)
+                    let first = try XCTUnwrap(handoff.publish(held))
+                    let onset = handoff.renderForTesting(frames: heldFrames)
+                    XCTAssertEqual(stride(from: 0, to: onset.count, by: 2).map { onset[$0] }, expectedHeld)
+                    XCTAssertEqual(handoff.lastRenderedGeneration, first)
+                    var expectedGeneration = first
+                    if replacement {
+                        expectedGeneration = try XCTUnwrap(handoff.publish(percussion))
+                    } else {
+                        XCTAssertEqual(handoff.release(generation: first), .queued)
+                    }
+
+                    let rendered = quanta.flatMap { handoff.renderForTesting(frames: $0) }
+                    let left = stride(from: 0, to: rendered.count, by: 2).map { rendered[$0] }
+                    let right = stride(from: 1, to: rendered.count, by: 2).map { rendered[$0] }
+                    XCTAssertEqual(left[0], onset[onset.count - 2], "Transition at \(rate) Hz, replacement \(replacement), quanta \(quanta)")
+                    XCTAssertEqual(Array(left[1..<rampFrames]), Array(expectedRamp.dropFirst()))
+                    XCTAssertTrue(left.dropFirst(rampFrames).allSatisfy { $0 == 0 })
+                    if replacement {
+                        XCTAssertEqual(Array(right.prefix(3)), [-gain, -0.25 * gain, 0])
+                        XCTAssertTrue(right.dropFirst(3).allSatisfy { $0 == 0 })
+                    } else {
+                        XCTAssertTrue(right.allSatisfy { $0 == 0 })
+                    }
+                    XCTAssertEqual(handoff.lastRenderedGeneration, expectedGeneration)
+                    XCTAssertEqual(rendered.map { abs($0) }.max(), replacement ? gain : 0.5 * gain)
+                    XCTAssertEqual(rendered.filter { abs($0) >= 1 }.count, 0)
+                    handoff.reclaimRetiredVoices()
+                    XCTAssertEqual(handoff.outstandingVoiceCount, 0)
+                }
+            }
+        }
+    }
+
+    func testPersistentPreviewCompletesShortSamplesAndDiscardsResidualOnInvalidation() throws {
+        let rate = 48_000.0
+        let handoff = EditorNoteAuditionPreviewCommandHandoff(sampleRate: rate)
+        let oneShot = try makePreviewEvent(
+            trackerKey: "z", selectedOctave: 4, samplePanning: 0, baseSampleRate: rate,
+            previewPCM: [1, -0.5, 0.25]
+        )
+        let gain = RuntimeCMixerOutputPolicy.defaultPolicy.outputGain
+        let tap = try XCTUnwrap(handoff.publish(oneShot))
+        XCTAssertEqual(handoff.release(generation: tap), .queued)
+        XCTAssertEqual(handoff.renderForTesting(frames: 3), [gain, 0, -0.5 * gain, 0, 0.25 * gain, 0])
+        XCTAssertEqual(handoff.renderForTesting(frames: 512), Array(repeating: 0, count: 1024))
+        handoff.reclaimRetiredVoices()
+        XCTAssertEqual(handoff.outstandingVoiceCount, 0)
+
+        let looped = try makePreviewEvent(
+            trackerKey: "z", selectedOctave: 4, samplePanning: 255, baseSampleRate: rate,
+            previewPCM: [0.25, 0.5, 1, 0.75],
+            previewLoop: MixerSampleLoop(mode: .pingPong, startFrame: 1, endFrame: 4)
+        )
+        let loop = try XCTUnwrap(handoff.publish(looped))
+        let held = handoff.renderForTesting(frames: 17)
+        let isolated = try XCTUnwrap(EditorNoteAuditionAudioSink.renderPreviewBlock(for: looped, sampleRate: rate, frames: 17))
+        XCTAssertEqual(held, isolated.interleavedPCM)
+        XCTAssertEqual(handoff.release(generation: loop), .queued)
+        XCTAssertEqual(handoff.renderForTesting(frames: 1), Array(held.suffix(2)))
+        handoff.reclaimRetiredVoices()
+        XCTAssertEqual(handoff.outstandingVoiceCount, 0, "The residual needs no sample owner")
+
+        handoff.cancel()
+        let next = try XCTUnwrap(handoff.publish(oneShot))
+        XCTAssertEqual(handoff.renderForTesting(frames: 1), [gain, 0])
+        XCTAssertEqual(handoff.lastRenderedGeneration, next)
+        handoff.cancel()
+        XCTAssertEqual(handoff.renderForTesting(frames: 512), Array(repeating: 0, count: 1024))
+        handoff.shutdownAfterOutputStopped()
+        XCTAssertEqual(handoff.outstandingVoiceCount, 0)
+    }
+
+    func testPersistentPreviewBoundsDenseRetriggersWithoutStackingTails() throws {
+        let rate = 48_000.0
+        let handoff = EditorNoteAuditionPreviewCommandHandoff(sampleRate: rate, queueCapacity: 4)
+        let event = try makePreviewEvent(
+            trackerKey: "z", selectedOctave: 4, samplePanning: 0, baseSampleRate: rate,
+            previewPCM: [1, 1], previewLoop: MixerSampleLoop(mode: .forward, startFrame: 0, endFrame: 2)
+        )
+        var newest: UInt64 = 0
+        var latestFrame: [Float] = []
+        for _ in 0..<256 {
+            newest = try XCTUnwrap(handoff.publish(event))
+            latestFrame = handoff.renderForTesting(frames: 1)
+            XCTAssertGreaterThan(latestFrame[0], 0)
+            XCTAssertLessThanOrEqual(latestFrame[0], EditorNoteAuditionAudioSink.previewSafetyGainCap)
+            XCTAssertEqual(latestFrame[1], 0)
+            XCTAssertEqual(handoff.lastRenderedGeneration, newest)
+            XCTAssertLessThanOrEqual(handoff.outstandingVoiceCount, 2)
+        }
+        XCTAssertEqual(handoff.release(generation: newest), .queued)
+        let release = handoff.renderForTesting(frames: 96 + 1)
+        XCTAssertEqual(Array(release.prefix(2)), latestFrame)
+        XCTAssertTrue(release.suffix(4).allSatisfy { $0 == 0 })
+        XCTAssertEqual(handoff.rejectedNoteOnCount, 0)
+        handoff.reclaimRetiredVoices()
+        XCTAssertEqual(handoff.outstandingVoiceCount, 0)
+    }
+
     func testPersistentPreviewQuickHeldAndCancelledNotesHaveBoundedOrderedLifetimes() throws {
         let handoff = EditorNoteAuditionPreviewCommandHandoff(sampleRate: 100, queueCapacity: 8)
         let event = try makePreviewEvent(trackerKey: "z", selectedOctave: 4, baseSampleRate: 100)
@@ -2106,15 +2225,21 @@ final class BlankTrackerDocumentTests: XCTestCase {
 
         let quickGeneration = try XCTUnwrap(handoff.publish(event))
         XCTAssertEqual(handoff.release(generation: quickGeneration), .queued)
-        XCTAssertTrue(handoff.renderForTesting(frames: 4).contains { $0 != 0 })
-        XCTAssertTrue(handoff.renderForTesting(frames: 4).allSatisfy { $0 == 0 })
+        let quickAttack = handoff.renderForTesting(frames: 4)
+        XCTAssertTrue(quickAttack.contains { $0 != 0 })
+        let quickRelease = handoff.renderForTesting(frames: 4)
+        XCTAssertEqual(Array(quickRelease.prefix(2)), Array(quickAttack.suffix(2)))
+        XCTAssertTrue(quickRelease.dropFirst(2).allSatisfy { $0 == 0 })
 
         let held = try makePreviewEvent(trackerKey: "z", selectedOctave: 4, baseSampleRate: 100,
                                         previewLoop: MixerSampleLoop(mode: .forward, startFrame: 0, endFrame: 8))
         let generation = try XCTUnwrap(handoff.publish(held))
-        XCTAssertTrue(handoff.renderForTesting(frames: 4).contains { $0 != 0 })
+        let heldAttack = handoff.renderForTesting(frames: 4)
+        XCTAssertTrue(heldAttack.contains { $0 != 0 })
         XCTAssertEqual(handoff.release(generation: generation), .queued)
-        XCTAssertTrue(handoff.renderForTesting(frames: 4).allSatisfy { $0 == 0 })
+        let heldRelease = handoff.renderForTesting(frames: 4)
+        XCTAssertEqual(Array(heldRelease.prefix(2)), Array(heldAttack.suffix(2)))
+        XCTAssertTrue(heldRelease.dropFirst(2).allSatisfy { $0 == 0 })
         XCTAssertEqual(handoff.lastRenderedGeneration, generation)
     }
 
@@ -2130,7 +2255,8 @@ final class BlankTrackerDocumentTests: XCTestCase {
         let firstOnset = handoff.renderForTesting(frames: 4)
         let replacementOnset = handoff.renderForTesting(frames: 4)
         XCTAssertTrue(stride(from: 1, to: firstOnset.count, by: 2).allSatisfy { firstOnset[$0] == 0 })
-        XCTAssertTrue(stride(from: 0, to: replacementOnset.count, by: 2).allSatisfy { replacementOnset[$0] == 0 })
+        XCTAssertEqual(replacementOnset[0], firstOnset[firstOnset.count - 2])
+        XCTAssertTrue(stride(from: 2, to: replacementOnset.count, by: 2).allSatisfy { replacementOnset[$0] == 0 })
         XCTAssertEqual(handoff.lastRenderedGeneration, secondGeneration)
     }
 
@@ -2146,6 +2272,7 @@ final class BlankTrackerDocumentTests: XCTestCase {
 
         XCTAssertTrue(handoff.renderForTesting(frames: 4).contains { $0 != 0 })
         XCTAssertTrue(handoff.renderForTesting(frames: 4).contains { $0 != 0 })
+        XCTAssertTrue(handoff.renderForTesting(frames: 4).dropFirst(2).allSatisfy { $0 == 0 })
         XCTAssertTrue(handoff.renderForTesting(frames: 4).allSatisfy { $0 == 0 })
         XCTAssertNotNil(handoff.publish(first))
         XCTAssertNotNil(handoff.publish(second))

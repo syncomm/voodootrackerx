@@ -29,7 +29,7 @@ final class EditorNoteAuditionAudioSink: EditorNoteAuditionPreviewSink {
     var isPreviewAvailable: Bool { outputHost.isAvailable }
 
     func preview(_ event: EditorNoteAuditionPreviewEvent) -> Bool {
-        outputHost.isAvailable && outputHost.preview(event)
+        outputHost.preview(event)
     }
 
     func releasePreview() {
@@ -171,9 +171,9 @@ final class EditorNoteAuditionPreviewMixer {
         mixer.render(frames: frames)
     }
 
-    @discardableResult
-    func render(into interleavedPCM: UnsafeMutableBufferPointer<Float>, frames: Int) -> Int {
-        mixer.render(into: interleavedPCM, frames: frames)
+    func render(into interleavedPCM: UnsafeMutableBufferPointer<Float>, frames: Int) {
+        // Prepared preview slots have no Swift-side schedule to process.
+        mixer.renderRuntime(into: interleavedPCM, frames: frames)
     }
 }
 
@@ -308,18 +308,28 @@ private final class EditorNoteAuditionCommandQueue: @unchecked Sendable {
 /// or reclaims objects. One serialized control producer owns command publication and reclamation.
 final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
     private let sampleRate: Double
+    private let transitionFrameCount: Int
+    private let transitionPeak: Float
     private let commands: EditorNoteAuditionCommandQueue
     private let retiredVoices: EditorNoteAuditionCommandQueue
     private let voicePermitCapacity: UInt64
-    private let latestPublishedGeneration = Atomic(UInt64(0))
     private let cancelledThroughGeneration = Atomic(UInt64(0))
     private let releasedThroughGeneration = Atomic(UInt64(0))
     private let rejectedNoteOnCountValue = Atomic(UInt64(0))
     private let lastRenderedGenerationValue = Atomic(UInt64(0))
     private let outstandingVoiceCountValue = Atomic(UInt64(0))
-    private var producerGeneration: UInt64 = 0, renderVoiceAddress: UInt = 0, renderGeneration: UInt64 = 0
+    private var producerGeneration: UInt64 = 0
     private var producerActiveGeneration: UInt64?
-    private var renderHasProducedOnset = false, releaseAfterRender = false
+
+    // Only the callback accesses these fields while output is running.
+    @exclusivity(unchecked) private var renderVoiceAddress: UInt = 0
+    @exclusivity(unchecked) private var renderGeneration: UInt64 = 0
+    @exclusivity(unchecked) private var renderHasProducedOnset = false
+    @exclusivity(unchecked) private var lastVoiceFrame = SIMD2<Float>.zero
+    @exclusivity(unchecked) private var lastOutputFrame = SIMD2<Float>.zero
+    @exclusivity(unchecked) private var transitionStart = SIMD2<Float>.zero
+    @exclusivity(unchecked) private var transitionGeneration: UInt64 = 0
+    @exclusivity(unchecked) private var transitionFramesRemaining = 0
 
     var lastRenderedGeneration: UInt64? {
         let value = lastRenderedGenerationValue.load(ordering: .acquiring)
@@ -330,6 +340,9 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
 
     init(sampleRate: Double, queueCapacity: Int = 256) {
         self.sampleRate = sampleRate
+        let rate = sampleRate.isFinite && sampleRate > 0 ? sampleRate : EditorNoteAuditionAudioSink.defaultSampleRate
+        transitionFrameCount = max(2, Int(min(Double(UInt32.max), (rate * 0.002).rounded())))
+        transitionPeak = EditorNoteAuditionAudioSink.previewSafetyGainCap
         commands = EditorNoteAuditionCommandQueue(capacity: queueCapacity)
         retiredVoices = EditorNoteAuditionCommandQueue(capacity: queueCapacity + 1)
         voicePermitCapacity = UInt64(retiredVoices.capacity)
@@ -347,9 +360,7 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
             releaseVoicePermit()
             return nil
         }
-        producerGeneration &+= 1
-        let generation = producerGeneration
-        latestPublishedGeneration.store(generation, ordering: .releasing)
+        let generation = producerGeneration &+ 1
         let address = UInt(bitPattern: Unmanaged.passRetained(voice).toOpaque())
         let command = EditorNoteAuditionRawCommand(
             kind: EditorNoteAuditionRawCommand.noteOnKind,
@@ -362,6 +373,7 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
             rejectedNoteOnCountValue.wrappingAdd(1, ordering: .releasing)
             return nil
         }
+        producerGeneration = generation
         producerActiveGeneration = generation
         return generation
     }
@@ -385,9 +397,10 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
         producerActiveGeneration = nil
     }
 
-    func cancel() { reclaimRetiredVoices(); producerActiveGeneration = nil; cancelAllPublishedPreviews() }
-    func cancelAllPublishedPreviews() {
-        publishCancellation(through: latestPublishedGeneration.load(ordering: .acquiring))
+    func cancel() {
+        cancelledThroughGeneration.store(producerGeneration, ordering: .releasing)
+        producerActiveGeneration = nil
+        reclaimRetiredVoices()
     }
 
     @discardableResult
@@ -396,10 +409,10 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
         for index in 0..<(frameCount * 2) { output[index] = 0 }
         guard frameCount > 0 else { return 0 }
 
+        var releaseAfterRender = false
         var processedCommandCount = 0
+        discardCancelledTransition(through: cancelledThroughGeneration.load(ordering: .acquiring))
         while processedCommandCount <= commands.capacity {
-            if releaseAfterRender && renderHasProducedOnset,
-               !retireCurrentVoice() { return 0 }
             if renderVoiceAddress == 0 {
                 guard let command = commands.removeFirst() else { break }
                 processedCommandCount += 1
@@ -407,16 +420,17 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
                 renderVoiceAddress = command.voiceAddress
                 renderGeneration = command.generation
                 renderHasProducedOnset = false
-                releaseAfterRender = false
             }
 
             if renderGeneration <= cancelledThroughGeneration.load(ordering: .acquiring) {
                 guard retireCurrentVoice() else { return 0 }
+                lastVoiceFrame = .zero
+                lastOutputFrame = .zero
                 continue
             }
             if renderGeneration <= releasedThroughGeneration.load(ordering: .acquiring) {
                 if renderHasProducedOnset {
-                    guard retireCurrentVoice() else { return 0 }
+                    guard retireCurrentVoice(declick: true) else { return 0 }
                     continue
                 }
                 releaseAfterRender = true
@@ -425,7 +439,7 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
             guard let next = commands.peek() else { break }
             if next.kind == EditorNoteAuditionRawCommand.noteOnKind {
                 if renderHasProducedOnset {
-                    guard retireCurrentVoice() else { return 0 }
+                    guard retireCurrentVoice(declick: true) else { return 0 }
                     continue
                 }
                 break
@@ -435,21 +449,71 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
             processedCommandCount += 1
             guard next.generation == renderGeneration else { continue }
             if renderHasProducedOnset {
-                releaseAfterRender = true
-                guard retireCurrentVoice() else { return 0 }
+                guard retireCurrentVoice(declick: true) else { return 0 }
                 continue
             }
             releaseAfterRender = true
             break
         }
 
-        guard let pointer = UnsafeRawPointer(bitPattern: renderVoiceAddress) else { return 0 }
+        let cancelled = cancelledThroughGeneration.load(ordering: .acquiring)
+        discardCancelledTransition(through: cancelled)
+        if renderVoiceAddress != 0, renderGeneration <= cancelled {
+            guard retireCurrentVoice() else { return 0 }
+        }
+        let renderedVoice = renderVoiceAddress != 0
+        var voiceCanContinue = false
+        if let pointer = UnsafeRawPointer(bitPattern: renderVoiceAddress) {
+            voiceCanContinue = renderPreparedVoice(pointer, into: output, frames: frameCount)
+            renderHasProducedOnset = true
+            lastRenderedGenerationValue.store(renderGeneration, ordering: .releasing)
+        }
+        let lastIndex = (frameCount - 1) * 2
+        lastVoiceFrame = SIMD2(output[lastIndex], output[lastIndex + 1])
+        let transitioning = transitionFramesRemaining > 0
+        if transitioning { mixTransition(into: output, frames: frameCount) }
+        lastOutputFrame = SIMD2(output[lastIndex], output[lastIndex + 1])
+        if renderedVoice && (releaseAfterRender || !voiceCanContinue) {
+            _ = retireCurrentVoice(declick: releaseAfterRender && voiceCanContinue)
+        }
+        return renderedVoice || transitioning ? frameCount : 0
+    }
+
+    // End every Swift borrow before publishing the slot to the reclamation queue.
+    @inline(never)
+    private func renderPreparedVoice(
+        _ pointer: UnsafeRawPointer, into output: UnsafeMutableBufferPointer<Float>, frames: Int
+    ) -> Bool {
         let voice = Unmanaged<EditorNoteAuditionPreparedVoiceSlot>.fromOpaque(pointer).takeUnretainedValue()
-        _ = voice.mixer.render(into: output, frames: frameCount)
-        renderHasProducedOnset = true
-        lastRenderedGenerationValue.store(renderGeneration, ordering: .releasing)
-        if releaseAfterRender { _ = retireCurrentVoice() }
-        return frameCount
+        voice.mixer.render(into: output, frames: frames)
+        return voice.mixer.activeVoiceCount > 0
+    }
+
+    private func mixTransition(into output: UnsafeMutableBufferPointer<Float>, frames: Int) {
+        let remaining = transitionFramesRemaining
+        let count = min(frames, remaining)
+        for frame in 0..<count {
+            let gain = Float(remaining - 1 - frame) / Float(transitionFrameCount - 1)
+            let residual = transitionStart * gain
+            let index = frame * 2
+            output[index] += boundedResidual(residual.x, over: output[index])
+            output[index + 1] += boundedResidual(residual.y, over: output[index + 1])
+        }
+        transitionFramesRemaining -= count
+    }
+
+    private func boundedResidual(_ residual: Float, over voice: Float) -> Float {
+        // Spend only the headroom left by the new attack. Dense retriggers can
+        // re-anchor the residual, but they cannot stack tails or exceed the cap.
+        if residual >= 0 { return min(residual, max(0, transitionPeak - voice)) }
+        return max(residual, min(0, -transitionPeak - voice))
+    }
+
+    private func discardCancelledTransition(through generation: UInt64) {
+        if transitionFramesRemaining > 0, transitionGeneration <= generation {
+            transitionFramesRemaining = 0
+            lastOutputFrame = lastVoiceFrame
+        }
     }
 
     func renderForTesting(frames: Int) -> [Float] {
@@ -466,6 +530,9 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
     }
 
     func discardCurrentVoiceAfterOutputStopped() {
+        transitionFramesRemaining = 0
+        lastVoiceFrame = .zero
+        lastOutputFrame = .zero
         guard renderVoiceAddress != 0 else { return }
         releaseRetainedVoice(renderVoiceAddress)
         releaseVoicePermit()
@@ -474,7 +541,7 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
 
     /// The owning render adapter must stop its callback and detach its producer before shutdown.
     func shutdownAfterOutputStopped() {
-        cancelAllPublishedPreviews()
+        cancel()
         discardCurrentVoiceAfterOutputStopped()
         while let command = commands.removeFirst() {
             if command.kind == EditorNoteAuditionRawCommand.noteOnKind {
@@ -484,17 +551,6 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
         }
         reclaimRetiredVoices()
         lastRenderedGenerationValue.store(0, ordering: .releasing)
-    }
-
-    private func publishCancellation(through generation: UInt64) {
-        var current = cancelledThroughGeneration.load(ordering: .acquiring)
-        while generation > current {
-            let result = cancelledThroughGeneration.compareExchange(
-                expected: current, desired: generation, ordering: .acquiringAndReleasing
-            )
-            if result.exchanged { return }
-            current = result.original
-        }
     }
 
     private func publishRelease(through generation: UInt64) {
@@ -522,9 +578,16 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
 
     private func releaseVoicePermit() { outstandingVoiceCountValue.wrappingSubtract(1, ordering: .releasing) }
 
-    private func retireCurrentVoice() -> Bool {
+    private func retireCurrentVoice(declick: Bool = false) -> Bool {
         guard renderVoiceAddress != 0 else { return true }
         guard retireVoice(renderVoiceAddress) else { return false }
+        if declick {
+            // A single stereo frame carries the audible edge across callbacks.
+            // Re-anchoring uses the last mix, even during another transition.
+            transitionStart = lastOutputFrame
+            transitionGeneration = renderGeneration
+            transitionFramesRemaining = lastOutputFrame == .zero ? 0 : transitionFrameCount
+        }
         clearCurrentVoice()
         return true
     }
@@ -533,7 +596,6 @@ final class EditorNoteAuditionPreviewCommandHandoff: @unchecked Sendable {
         renderVoiceAddress = 0
         renderGeneration = 0
         renderHasProducedOnset = false
-        releaseAfterRender = false
     }
 
     private func retireVoice(_ address: UInt) -> Bool {
@@ -581,7 +643,7 @@ private final class EditorNoteAuditionCoreAudioOutputHost: @unchecked Sendable {
         performOnLifecycleQueue {
             removeOutputFormatListener()
             removeDefaultOutputListener()
-            handoff.cancelAllPublishedPreviews()
+            handoff.cancel()
             if outputLifecycle.teardown() == .stopAndDispose { resetOutputUnit() }
             handoff.shutdownAfterOutputStopped()
         }
@@ -604,9 +666,13 @@ private final class EditorNoteAuditionCoreAudioOutputHost: @unchecked Sendable {
         performOnLifecycleQueue { previewInvalidationHandler = handler }
     }
 
-    func preview(_ event: EditorNoteAuditionPreviewEvent) -> Bool { handoff.publish(event) != nil }
-    func releasePreview() { handoff.releaseActivePreview() }
-    func cancelPreview() { handoff.cancel() }
+    func preview(_ event: EditorNoteAuditionPreviewEvent) -> Bool {
+        var accepted = false
+        performOnLifecycleQueue { accepted = isRunning && handoff.publish(event) != nil }
+        return accepted
+    }
+    func releasePreview() { performOnLifecycleQueue { handoff.releaseActivePreview() } }
+    func cancelPreview() { performOnLifecycleQueue { handoff.cancel() } }
 
     fileprivate func render(
         frameCount: UInt32,
@@ -652,7 +718,7 @@ private final class EditorNoteAuditionCoreAudioOutputHost: @unchecked Sendable {
     }
 
     private func reconfigureOutputForRouteOrFormatChange() {
-        handoff.cancelAllPublishedPreviews()
+        handoff.cancel()
         switch outputLifecycle.routeOrFormatChanged() {
         case .stopReconfigureAndStart:
             resetOutputUnit()

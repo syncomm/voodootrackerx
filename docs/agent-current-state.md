@@ -585,8 +585,10 @@ idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
   review/merge remain acceptance gates under the existing native workload policy.
   Post-song tails, broader runtime/offline parity and final backend/release
   qualification remain OPEN.
-- Editor audition uses the existing persistent preview stream, isolated from
-  song transport and normal runtime playback.
+- Editor audition uses a persistent preview stream isolated from song playback.
+  Audible release and replacement use a bounded 2 ms stereo transition.
+  The next note attacks in the first eligible callback. Context invalidation
+  drops pending previews and transitions.
 
 Use `docs/audio-comparison.md` for reference-render work,
 `docs/playback-trace.md` for runtime traces/captures, and
@@ -723,11 +725,10 @@ and normalization details.
 
 This accepted item retains a separate focused contract:
 
-- `VTX-D1-001` remains **PARTIAL** pending submitted-head qualification and
-  musical acceptance. The [song callback](design/song-callback-ownership.md)
-  uses prepared sample ownership, bounded observations and registration-scoped
-  retirement. Isolated audition, strict idle/cold validation and #566 retain
-  separate owners.
+- The bounded [song callback](design/song-callback-ownership.md) contract is
+  **CLOSED** through #578. It uses prepared sample ownership, bounded observations
+  and registration-scoped retirement. `VTX-D1-001` remains **PARTIAL**. Strict
+  idle/cold validation and #566 retain separate gates.
 
 This is post-alpha correctness debt, not a reason to reopen alpha.2.
 Documentation/context authority and diagnostic-tool consolidation are complete.

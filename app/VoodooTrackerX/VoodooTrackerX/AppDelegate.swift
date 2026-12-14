@@ -240,6 +240,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 name: NSView.boundsDidChangeNotification,
                 object: controller.trackerEditorView.gridScrollView.contentView
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(editorWindowDidResignKey(_:)),
+                name: NSWindow.didResignKeyNotification,
+                object: nil
+            )
             windowController = controller
             lastGridViewportSize = controller.trackerEditorView.gridScrollView.contentView.bounds.size
             resetToBlankTrackerDocument()
@@ -257,6 +263,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        cancelNoteAuditionForDocumentTransition()
+    }
+
+    @objc private func editorWindowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window === mainWindow
+                || window.windowController is InstrumentEditorWindowController
+                || window.windowController is SampleEditorWindowController else { return }
+        cancelNoteAuditionForDocumentTransition()
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -1459,9 +1477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func cancelNoteAuditionForDocumentTransition() {
-        if noteAuditionPreviewer.activePreviewToken != nil {
-            noteAuditionPreviewer.cancelPreview()
-        }
+        noteAuditionPreviewer.cancelPreview()
         instrumentEditorWindowPresenter.clearOnScreenPressedState()
         synchronizeEditorPreviewVisuals()
     }
@@ -2154,7 +2170,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func cancelPreviewForSelectionChange() {
         InstrumentEditorPreviewLifecycle.cancelForSelectionChange(
             cancelOnScreenNote: { [instrumentEditorWindowPresenter] in instrumentEditorWindowPresenter.cancelOnScreenNoteAudition() },
-            hasActivePreview: { [noteAuditionPreviewer] in noteAuditionPreviewer.activePreviewToken != nil },
             cancelPreview: { [noteAuditionPreviewer] in noteAuditionPreviewer.cancelPreview() }
         )
         synchronizeEditorPreviewVisuals()

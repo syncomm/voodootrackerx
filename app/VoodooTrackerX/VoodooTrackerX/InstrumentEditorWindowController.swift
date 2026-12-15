@@ -433,11 +433,11 @@ final class InstrumentKeymapRangeAssignmentSheet: NSObject {
 enum InstrumentEditorPreviewLifecycle {
     static func cancelForSelectionChange(
         cancelOnScreenNote: () -> Bool,
-        hasActivePreview: () -> Bool,
         cancelPreview: () -> Void
     ) {
-        let releasedOnScreenNote = cancelOnScreenNote()
-        if releasedOnScreenNote || hasActivePreview() { cancelPreview() }
+        _ = cancelOnScreenNote()
+        // A released note may still have audible transition frames after its token clears.
+        cancelPreview()
     }
 }
 

@@ -88,6 +88,23 @@ The audible spike adds `EditorNoteAuditionAudioSink` behind the existing `Editor
 Each accepted note is prepared off the render thread in an isolated one-voice mixer slot. A fixed-capacity generation-tagged handoff lets the callback activate note-on, release, and replacement commands in order; old slots are reclaimed away from the callback. A full queue rejects a new note before publication, while release and cancellation retain atomic fallback barriers and cannot be lost. This remains monophonic while preventing a quick release or replacement from erasing an accepted onset before its first render.
 The editor previewer tracks the active preview key identity with a generation token. Releasing the matching key uses the preview-local release path. Releasing an older key after a newer note preview has replaced it is ignored, so stale keyUp events do not cancel the newer audition.
 
+### Release and replacement
+
+An audible release or replacement tapers the previous stereo output frame to zero
+over 2 ms, rounded to whole render frames with a two-frame minimum. The first
+transition frame uses the full residual and the last uses zero. A replacement
+plays its authored attack in the first eligible callback while the residual
+decays. A tap released before its first render still receives its existing
+first callback. Natural one-shots end at the mixer boundary.
+
+The callback carries one stereo frame and its remaining ramp duration across
+buffer boundaries. A retrigger during the ramp re-anchors it to the last mix.
+The residual uses only the headroom left by the new voice under the preview
+safety cap. The outgoing mixer slot can retire as soon as the residual starts.
+Selection, document, focus and route invalidation clear both the voice and the
+residual. Control serializes publication and route changes and reclaims
+acknowledged slots outside the callback.
+
 The preview output unit starts when the app-owned preview subsystem becomes available, stays running, and emits bounded silence while idle. Normal note release and editor close/deactivation end preview voice state without stopping the output graph; teardown and explicit default-route or output-format changes are the only normal stop/reconfigure boundaries. Bluetooth and other high-latency routes retain their inherent presentation latency, but short taps enter an already-running stream and do not need a long hold while the graph wakes. No device-brand special case exists. Normal song playback, export, and C mixer DSP are unchanged.
 
 The current audible preview is intentionally simple:

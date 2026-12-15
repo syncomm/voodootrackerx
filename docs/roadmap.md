@@ -209,11 +209,14 @@ bounded contracts; they do not establish full command or audible parity.
   the same authority reconciliation; their editing capabilities remain shipped.
 - Extend private-corpus metadata/inventory tooling for useful prioritization,
   with explicit local inputs and public-safe reporting.
-- **PARTIAL** — [CoreAudio song callback ownership](design/song-callback-ownership.md)
-  (`VTX-D1-001`). Closure requires callback and registered performance evidence,
-  submitted-head checks, physical admission and Gregory's musical acceptance.
-  Isolated audition declicking follows separately. Strict idle/cold qualification
-  and #566 retain their own gate. Wave C owns the exact public-study exception.
+- **PARTIAL** — CoreAudio callback real-time safety (`VTX-D1-001`).
+  Bounded [song callback ownership](design/song-callback-ownership.md) is
+  **CLOSED** through #578. The bounded
+  [isolated audition transition](design/editor-note-audition-preview.md#release-and-replacement)
+  is **CLOSED** on this branch with separate submitted-head qualification and
+  Gregory's musical acceptance required for merge. Strict idle/cold qualification
+  and #566 follow under Gregory's authority. Wave C owns the exact public-study
+  exception.
 - Rerun the final closure matrix and pass the composition, playback, listening,
   and performance release gate; then establish the effects/backend freeze.
 

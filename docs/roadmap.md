@@ -163,6 +163,13 @@ bounded contracts; they do not establish full command or audible parity.
   FT2 closure, memory and mode coverage and agrees with the closure matrix.
   The support-status documentation cleanup is complete; compatibility closure
   remains open.
+- The bounded `VTX-D1-001` [song callback contract](design/song-callback-ownership.md)
+  is **CLOSED** through [#578](https://github.com/syncomm/voodootrackerx/pull/578).
+  Its detector coverage applies to the monitored operations and exercised
+  workloads. The separate [editor audition transition](design/editor-note-audition-preview.md#release-and-replacement)
+  is **CLOSED** through [#579](https://github.com/syncomm/voodootrackerx/pull/579)
+  with maintainer listening acceptance of the 2 ms residual and immediate
+  incoming attack.
 
 ### Outstanding milestones
 
@@ -201,22 +208,14 @@ bounded contracts; they do not establish full command or audible parity.
   justified within that same compatibility target.
 - Reconcile absent-keymap implementation/compatibility with [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
   before backend freeze, with bridge/writer admission decisions separately owned.
-- Deliver live Speed/BPM readouts and stopped-editable timing controls using
-  the shared timing authority.
 - Reconcile live pattern-entry mutation and Undo authority with the canonical
   edit path while preserving the shipped loop-and-edit composition workflow.
   Related legacy pattern/order value replacements that discard history need
   the same authority reconciliation; their editing capabilities remain shipped.
+- Deliver live Speed/BPM readouts and stopped-editable timing controls using
+  the shared timing authority.
 - Extend private-corpus metadata/inventory tooling for useful prioritization,
   with explicit local inputs and public-safe reporting.
-- **PARTIAL** — CoreAudio callback real-time safety (`VTX-D1-001`).
-  Bounded [song callback ownership](design/song-callback-ownership.md) is
-  **CLOSED** through #578. The bounded
-  [isolated audition transition](design/editor-note-audition-preview.md#release-and-replacement)
-  is **CLOSED** on this branch with separate submitted-head qualification and
-  Gregory's musical acceptance required for merge. Strict idle/cold qualification
-  and #566 follow under Gregory's authority. Wave C owns the exact public-study
-  exception.
 - Rerun the final closure matrix and pass the composition, playback, listening,
   and performance release gate; then establish the effects/backend freeze.
 
@@ -255,6 +254,38 @@ Ordinary optimized Xcode Release test-bundle instrumentation remains a separate
 future build/test policy question: current fault-injection coverage intentionally
 runs in Debug, alongside a genuine optimized Release app build and full SwiftPM
 Debug/Release suites. This is not a performance exception or G40 audio waiver.
+
+### Physical idle and cold-start qualification
+
+**CLOSED** for integrated product source [`af48fcd`](https://github.com/syncomm/voodootrackerx/commit/af48fcd54e31122558d801a86a1f588b4a1006e1)
+on physical Apple silicon with the built-in output route.
+
+- One approved unguarded 48 kHz standalone campaign retained the same unit for
+  three primers and polled for global idle before each of the two restarts.
+  All 20 cases met setup, timely target delivery and teardown. Including the
+  polls, first Start entry to third Stop return took 146.403–165.806 ms within
+  the strict 260 ms bound. Targets started 503.896–506.434 ms after that Stop
+  return with the device idle and crossed 48,000 delivered frames in
+  1,004.254–1,007.171 ms, within the original ten seconds. The earlier
+  [#555 driver](https://github.com/syncomm/voodootrackerx/pull/555) run on this
+  physical route retains its 0/20 valid setups, 20/20 timely deliveries and
+  exit 2.
+- Three fresh ordinary Release processes at each of 44.1 and 48 kHz launched
+  from an idle route and delivered nonzero output. Normal preview startup
+  preceded song Start. Separate observations at both rates measured the first
+  host callback and delivery cadence. Both unchanged unassisted lifecycle
+  tests passed physically in Debug, including the 44.1/48 kHz progress checks,
+  engine Pause/seek and the 48 kHz ten-second retirement test with its 240-frame
+  fade. The ordinary Release console run verified live Loop edit publication
+  on the next pass. Ten compatible Release replays reused their original plan
+  and delivered additional host frames. Full native and registered performance
+  evidence carries forward from the same product tree through
+  [#579](https://github.com/syncomm/voodootrackerx/pull/579).
+
+The physical result covers the approved procedure. The historical virtual-driver
+interleaving and exclusive cause of the hosted stalls remain unresolved.
+[Issue #566](https://github.com/syncomm/voodootrackerx/issues/566) remains open for
+maintainer disposition of hosted monitoring. Backend freeze and v0.5 remain HOLD.
 
 ### Current target / exit gate
 

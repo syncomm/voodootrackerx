@@ -28,8 +28,11 @@ defined by the [workload policy](design/native-ci-workload-recommendation.md).
 Ordinary hosted PR checks and ROWSTACK1 remain required. Weekly and explicit-SHA hosted native runs
 remain full workloads; automatic hosted native PR dispatch is retired. Manual
 admission is maintainer-enforced, not a GitHub required status. Existing bounded
-contracts' native qualification requirements use this gate. #566, strict global
-idle/cold qualification and VTX-D1-001 remain separate; freeze/v0.5 stay HOLD.
+contracts' native qualification requirements use this gate. The separate
+[physical idle and cold-start obligation](roadmap.md#physical-idle-and-cold-start-qualification)
+is **CLOSED** for the qualified product source and physical route. The historical
+hosted stalls remain in [#566](https://github.com/syncomm/voodootrackerx/issues/566)
+for maintainer disposition. Backend freeze and v0.5 remain HOLD.
 
 ## Runtime and audio
 
@@ -721,16 +724,18 @@ and normalization details.
 - `docs/diagnostic-tools.md` owns detailed command and helper boundaries. No
   archive or deletion work is required for consolidation to remain complete.
 
-## Accepted post-alpha debt
+## Callback qualification
 
-This accepted item retains a separate focused contract:
+- The bounded `VTX-D1-001` [song callback contract](design/song-callback-ownership.md)
+  is **CLOSED** through [#578](https://github.com/syncomm/voodootrackerx/pull/578).
+  It uses prepared sample ownership, bounded observations and registration-scoped
+  retirement. Timing and detector coverage apply to the exercised workloads and
+  monitored operations.
+- The separate [editor audition transition](design/editor-note-audition-preview.md#release-and-replacement)
+  is **CLOSED** through [#579](https://github.com/syncomm/voodootrackerx/pull/579)
+  with maintainer listening acceptance. The 2 ms outgoing residual tapers
+  while the incoming attack starts immediately.
 
-- The bounded [song callback](design/song-callback-ownership.md) contract is
-  **CLOSED** through #578. It uses prepared sample ownership, bounded observations
-  and registration-scoped retirement. `VTX-D1-001` remains **PARTIAL**. Strict
-  idle/cold validation and #566 retain separate gates.
-
-This is post-alpha correctness debt, not a reason to reopen alpha.2.
 Documentation/context authority and diagnostic-tool consolidation are complete.
 Nonzero Fxx timing and the supported Linear/Amiga portamento units are corrected.
 Current work is fixture-backed FT2/XM effect closure and C-engine correctness;

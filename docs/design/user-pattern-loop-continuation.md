@@ -103,6 +103,11 @@ Broader callback real-time-safety debt remains separately owned.
 
 ## Edits, cancellation and faults
 
+The app commits supported tracker cell edits in the active editable Loop's
+pattern through [ADR 010](../decisions/010-whole-document-edit-undo.md). Each
+effective commit projects that pattern against the existing playback song and
+requests one refresh. Stop retains the edit history for stopped Undo and Redo.
+
 Compatible editable pattern revisions coalesce into one current request. The
 worker selects the first safe eligible natural boundary under measured replay/build
 readiness and mandatory-fallback reserve guards. Native delivery admits only that

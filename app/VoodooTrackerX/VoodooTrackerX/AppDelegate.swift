@@ -14,13 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var editableDocumentIdentity: UUID?
     private var loadedModuleIdentity: UUID?
     private var editableDocumentRevision: UInt64 = 0
+    private var editableContentRevision: UInt64 = 0
     private var preparedEditablePlaybackIdentity: UUID?
     private var preparedEditablePlaybackRevision: UInt64?
     private let songDuration = SongDurationDisplayModel()
     private var blankDocument: BlankTrackerDocument? {
         didSet {
             editableDocumentRevision &+= 1
-            songDuration.update(document: blankDocument, identity: editableDocumentIdentity)
         }
     }
     private var loadedMetadata: ParsedModuleMetadata?
@@ -37,10 +37,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     )
     private lazy var editableDocumentEditCoordinator = EditableDocumentEditCoordinator(
         contextProvider: { [weak self] in self?.currentEditableDocumentEditContext() ?? .none },
-        documentApplyHandler: { [weak self] document in self?.applyEditableDocumentSnapshot(document) }
+        versionProvider: { [weak self] in self?.currentEditableDocumentEditVersion },
+        trackerTargetProvider: { [weak self] in self?.currentEditableTrackerEditTarget() },
+        documentApplyHandler: { [weak self] document, application in
+            self?.applyEditableDocumentSnapshot(document, application: application)
+        }
     )
     private lazy var editableDocumentNavigationCoordinator = EditableDocumentNavigationCoordinator(
-        contextProvider: { [weak self] in self?.currentEditableDocumentEditContext() ?? .none },
+        contextProvider: { [weak self] in
+            guard let self else { return .none }
+            return self.editableDocumentContext(isPlaybackActive: self.playbackEngine.state.isPlaying)
+        },
         documentApplyHandler: { [weak self] document, application in
             self?.applyEditableNavigationSnapshot(document, application: application)
         }
@@ -152,9 +159,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var currentViewportLayout: PatternViewportTextLayout?
     private let theme = TrackerTheme.legacyDark
     private let metadataLoader = ModuleMetadataLoader()
-    private let playbackTimingRecorder = PlaybackTimingTraceConfiguration.makeRecorder()
+    private let playbackTimingRecorder: PlaybackTimingTraceRecorder
     private let playbackEngine: PlaybackEngine
-    private let noteAuditionAudioSink: EditorNoteAuditionAudioSink
     private let noteAuditionPreviewer: EditorNoteAuditionPreviewer
     private var isSyncingScroll = false
     private var isEditModeEnabled = false
@@ -202,11 +208,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         app.run()
     }
 
-    override init() {
+    override convenience init() {
         let environment = ProcessInfo.processInfo.environment
         let noteAuditionAudioSink = EditorNoteAuditionAudioSink()
-        self.noteAuditionAudioSink = noteAuditionAudioSink
-        noteAuditionPreviewer = EditorNoteAuditionPreviewer(sink: noteAuditionAudioSink)
+        let playbackTimingRecorder = PlaybackTimingTraceConfiguration.makeRecorder(environment: environment)
         let runtimeCMixerTraceWriter = RuntimeCMixerTraceConfiguration.makeWriter(environment: environment)
         let runtimeMixerMetricsTraceWriter = RuntimeMixerMetricsTraceConfiguration.makeWriter(environment: environment)
         let adapterPlanProfileRecorder = AdapterPlanProfileConfiguration.makeRecorder(environment: environment)
@@ -215,15 +220,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             runtimeCMixerTraceWriter: runtimeCMixerTraceWriter,
             runtimeMixerMetricsTraceWriter: runtimeMixerMetricsTraceWriter
         )
-        playbackEngine = PlaybackEngine(
+        let playbackEngine = PlaybackEngine(
             audioEngine: audioOutput,
             runtimeCMixerTraceWriter: runtimeCMixerTraceWriter,
             playbackTimingRecorder: playbackTimingRecorder,
             adapterPlanProfileRecorder: adapterPlanProfileRecorder,
             environment: environment
         )
+        self.init(playbackEngine: playbackEngine, playbackTimingRecorder: playbackTimingRecorder, auditionSink: noteAuditionAudioSink)
+    }
+
+    init(playbackEngine: PlaybackEngine, playbackTimingRecorder: PlaybackTimingTraceRecorder,
+         auditionSink: EditorNoteAuditionPreviewSink) {
+        self.playbackEngine = playbackEngine
+        self.playbackTimingRecorder = playbackTimingRecorder
+        noteAuditionPreviewer = EditorNoteAuditionPreviewer(sink: auditionSink)
         super.init()
-        noteAuditionAudioSink.setPreviewInvalidationHandler { [weak self] in
+        (auditionSink as? EditorNoteAuditionAudioSink)?.setPreviewInvalidationHandler { [weak self] in
             Task { @MainActor in self?.handleEditorPreviewInvalidation() }
         }
     }
@@ -264,6 +277,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+#if DEBUG
+    var editableDocumentForTesting: BlankTrackerDocument? { blankDocument }
+    var contentRevisionForTesting: UInt64 { editableContentRevision }
+    var trackerCursorForTesting: PatternCursor { cursor }
+    var trackerWindowForTesting: TrackerWindowController? { windowController }
+    var songOrderEditorForTesting: SongOrderEditorWindowController? { songOrderEditorWindowController }
+
+    func loadModuleForTesting(from url: URL) { loadModule(from: url) }
+    func installEditableCopyForTesting(_ document: BlankTrackerDocument) { applyUntitledEditableCopy(document) }
+#endif
 
     func applicationDidResignActive(_ notification: Notification) {
         cancelNoteAuditionForDocumentTransition()
@@ -306,10 +330,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             )
         case ApplicationMenuBuilder.Actions.undoDocumentEdit:
             menuItem.title = editableDocumentEditCoordinator.undoMenuItemTitle
-            return editableDocumentEditCoordinator.canUndo
+            return !hasConflictingDocumentPresentation && editableDocumentEditCoordinator.canUndo
         case ApplicationMenuBuilder.Actions.redoDocumentEdit:
             menuItem.title = editableDocumentEditCoordinator.redoMenuItemTitle
-            return editableDocumentEditCoordinator.canRedo
+            return !hasConflictingDocumentPresentation && editableDocumentEditCoordinator.canRedo
         case ApplicationMenuBuilder.Actions.newInstrument:
             return editableDocumentEditCoordinator.canCreateInstrument
         case ApplicationMenuBuilder.Actions.duplicateSample:
@@ -344,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.state = isEditModeEnabled ? .on : .off
             return true
         case ApplicationMenuBuilder.Actions.clearCurrentPattern:
-            return !playbackEngine.state.isPlaying &&
+            return canEditStoppedArrangement &&
                 EditorCommandAvailability.canClearCurrentPattern(
                     hasBlankDocument: blankDocument != nil,
                     sourceContext: currentEditorNoteAuditionSourceContext()
@@ -499,9 +523,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         loadModule(from: url)
     }
 
-    @objc private func undoDocumentEdit(_ sender: Any?) { editableDocumentEditCoordinator.undo() }
+    @objc private func undoDocumentEdit(_ sender: Any?) {
+        guard !hasConflictingDocumentPresentation else { return }
+        editableDocumentEditCoordinator.undo()
+    }
 
-    @objc private func redoDocumentEdit(_ sender: Any?) { editableDocumentEditCoordinator.redo() }
+    @objc private func redoDocumentEdit(_ sender: Any?) {
+        guard !hasConflictingDocumentPresentation else { return }
+        editableDocumentEditCoordinator.redo()
+    }
 
     @objc
     private func newInstrument(_ sender: Any?) {
@@ -848,6 +878,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         loadedModuleIdentity = nil
         blankDocument = document
         loadedMetadata = nil
+        songDuration.update(document: document, identity: editableDocumentIdentity)
         editableDocumentEditCoordinator.discardUndoHistory()
         loadedModuleSelection = .default
         debugAutoplayTimer?.invalidate()
@@ -1002,7 +1033,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let blankDocument {
             return .editableDocument(
                 blankDocument,
-                isPlaybackActive: playbackEngine.state.isPlaying,
+                isPlaybackActive: !isStoppedForDocumentEdits,
                 allowsKeymapRangeAssignment: instrumentKeymapRangeAssignmentCoordinator.canBegin
             )
         }
@@ -1094,7 +1125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let blankDocument {
             return .editableDocument(
                 blankDocument,
-                isPlaybackActive: playbackEngine.state.isPlaying,
+                isPlaybackActive: !isStoppedForDocumentEdits,
                 isImportingWAV: sampleEditorWAVImportCoordinator.isImporting,
                 hasConflictingLifecycleOperation: sampleEditorClearCoordinator.isActive ||
                     sampleEditorMoveCoordinator.isActive ||
@@ -1118,7 +1149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             documentIdentity: loadedMetadata == nil ? editableDocumentIdentity : nil,
             documentRevision: editableDocumentRevision,
             document: loadedMetadata == nil ? blankDocument : nil,
-            isPlaybackActive: playbackEngine.state.isPlaying
+            isPlaybackActive: !isStoppedForDocumentEdits
         )
     }
 
@@ -1553,61 +1584,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func assignSongOrderEditorPattern(_ patternIndex: Int) {
-        guard !playbackEngine.state.isPlaying else {
-            return
-        }
-
-        guard let document = blankDocument else {
+        guard blankDocument != nil else {
             selectSongOrderEditorPattern(patternIndex)
             return
         }
-
-        guard let updatedDocument = SongOrderEditorNavigation.editableDocument(
-            document,
-            assigningPatternIndexToSelectedOrder: patternIndex,
-            isPlaybackActive: playbackEngine.state.isPlaying
-        ) else {
-            return
-        }
-
-        blankDocument = updatedDocument
-        editableDocumentEditCoordinator.discardUndoHistory()
-        selectedSongPositionIndex = updatedDocument.currentPosition
-        currentPatternIndex = updatedDocument.currentPatternIndex
-        cursor = PatternCursor(row: 0, channel: 0, field: .note)
-        let metadata = updatedDocument.metadata
-        updateEditablePatternSelector(for: updatedDocument)
-        guard selectPatternForDisplay(updatedDocument.currentPatternIndex, in: metadata) else {
-            return
-        }
-        renderCurrentPattern(metadata: metadata)
-        syncControlPanelView()
+        applySongOrderEdit("Assign Pattern") { $0.assignPatternToSelectedOrder(patternIndex) }
     }
 
     private func createSongOrderEditorNewPattern() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentCreatingBlankPatternForEditing(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("New Pattern") { $0.createBlankPatternAndSelectForEditing() }
     }
 
     private func duplicateSongOrderEditorCurrentPattern() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentDuplicatingCurrentPatternForEditing(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("Duplicate Pattern") { $0.duplicateCurrentPatternForEditing() }
     }
 
     private func clearSongOrderEditorCurrentPattern() {
@@ -1615,99 +1604,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func insertSongOrderEditorOrderAfterSelected() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentInsertingOrderAfterSelected(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("Insert Order") { $0.insertOrderAfterSelected() }
     }
 
     private func deleteSongOrderEditorSelectedOrder() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentDeletingSelectedOrder(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("Delete Order") { $0.deleteSelectedOrder() }
     }
 
     private func duplicateSongOrderEditorSelectedOrder() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentDuplicatingSelectedOrder(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("Duplicate Order") { $0.duplicateSelectedOrder() }
     }
 
     private func moveSongOrderEditorSelectedOrderUp() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentMovingSelectedOrderUp(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("Move Order Up") { $0.moveSelectedOrderUp() }
     }
 
     private func moveSongOrderEditorSelectedOrderDown() {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentMovingSelectedOrderDown(
-                  document,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
-
-        applyEditableSongOrderDocument(updatedDocument)
+        applySongOrderEdit("Move Order Down") { $0.moveSelectedOrderDown() }
     }
 
     private func stepSongOrderEditorSelectedOrderPattern(delta: Int) {
-        guard let document = blankDocument,
-              loadedMetadata == nil,
-              let updatedDocument = SongOrderEditorNavigation.editableDocumentSteppingSelectedOrderPattern(
-                  document,
-                  delta: delta,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ) else {
-            return
-        }
+        applySongOrderEdit("Assign Pattern") { $0.stepSelectedOrderPattern(delta: delta) }
+    }
 
-        applyEditableSongOrderDocument(updatedDocument)
+    private func applySongOrderEdit(_ label: String, _ edit: (inout BlankTrackerDocument) -> Bool) {
+        guard canEditStoppedArrangement, let version = currentEditableDocumentEditVersion else { return }
+        var selectedOrder: Int?
+        let committed = editableDocumentEditCoordinator.applyEdit(label: label, application: .songOrder) { document in
+            guard edit(&document) else { return false }
+            selectedOrder = document.currentPosition
+            return true
+        }
+        // Assigning the existing reference or moving equal references can still select a row.
+        if !committed, let selectedOrder, canEditStoppedArrangement, currentEditableDocumentEditVersion == version {
+            if !editableDocumentNavigationCoordinator.selectOrderPosition(selectedOrder), let blankDocument {
+                cursor = PatternCursor(row: 0, channel: 0, field: .note)
+                refreshEditableDocumentPresentation(blankDocument)
+            }
+        }
+    }
+
+    private var isStoppedForDocumentEdits: Bool {
+        playbackEngine.state.mode == .stopped && !playbackEngine.isPreparingPlayback
+    }
+
+    private var canEditStoppedArrangement: Bool {
+        isStoppedForDocumentEdits && !hasConflictingDocumentPresentation
+    }
+
+    private var currentEditableDocumentEditVersion: EditableDocumentEditVersion? {
+        editableDocumentIdentity.map { EditableDocumentEditVersion(identity: $0, revision: editableDocumentRevision) }
     }
 
     private func currentEditableDocumentEditContext() -> EditableDocumentEditContext {
+        editableDocumentContext(isPlaybackActive: !isStoppedForDocumentEdits)
+    }
+
+    private func editableDocumentContext(isPlaybackActive: Bool) -> EditableDocumentEditContext {
         if let blankDocument, loadedMetadata == nil {
-            return .editable(document: blankDocument, isPlaybackActive: playbackEngine.state.isPlaying)
+            return .editable(document: blankDocument, isPlaybackActive: isPlaybackActive)
         }
         return loadedMetadata == nil ? .none : .loadedReadOnly
     }
 
-    private func applyEditableDocumentSnapshot(_ document: BlankTrackerDocument) {
-        guard let previousDocument = blankDocument, loadedMetadata == nil else {
+    private func applyEditableDocumentSnapshot(
+        _ document: BlankTrackerDocument, application: EditableDocumentEditApplication
+    ) {
+        let selectionChanged = blankDocument?.selection != document.selection
+        blankDocument = document
+        editableContentRevision &+= 1
+        songDuration.update(document: document, identity: editableDocumentIdentity)
+        if selectionChanged { cancelPreviewForSelectionChange() }
+        switch application {
+        case .content:
+            break
+        case .songOrder:
+            cursor = PatternCursor(row: 0, channel: 0, field: .note)
+        case .clearSong:
+            cursor = .clearSongDataResetPosition
+            visibleGridRangesByRow = [:]
+            currentViewportState = nil
+            currentViewportLayout = nil
+        case let .trackerEntry(row, livePatternIndex):
+            cursor.row = row
+            if let livePatternIndex, let editedPattern = document.pattern(for: livePatternIndex),
+               let identity = editableDocumentIdentity {
+                playbackEngine.requestEditablePatternLoopRefresh(pattern: editedPattern, identity: identity)
+            }
+            renderCurrentPattern(metadata: document.metadata)
+            syncControlPanelView()
             return
         }
-        if previousDocument.selection != document.selection {
-            cancelPreviewForSelectionChange()
-        }
-        blankDocument = document
         refreshEditableDocumentPresentation(document)
     }
 
@@ -1715,25 +1702,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ document: BlankTrackerDocument,
         application: EditableDocumentNavigationApplication
     ) {
-        let previousRevision = editableDocumentRevision
         switch application {
         case .userSelection:
             cursor = PatternCursor(row: 0, channel: 0, field: .note)
         case let .playbackStopped(rowIndex):
             cursor.row = rowIndex
         }
-        applyEditableDocumentSnapshot(document)
-        retainPreparedEditablePlaybackSnapshot(afterNonContentChangeFrom: previousRevision)
-    }
-
-    private func retainPreparedEditablePlaybackSnapshot(afterNonContentChangeFrom previousRevision: UInt64) {
-        preparedEditablePlaybackRevision = EditablePlaybackSnapshotRevisionPolicy.afterNonContentChange(
-            preparedIdentity: preparedEditablePlaybackIdentity,
-            preparedRevision: preparedEditablePlaybackRevision,
-            documentIdentity: editableDocumentIdentity,
-            previousRevision: previousRevision,
-            currentRevision: editableDocumentRevision
-        )
+        blankDocument = document
+        refreshEditableDocumentPresentation(document)
     }
 
     private func refreshEditableDocumentPresentation(_ document: BlankTrackerDocument) {
@@ -1746,26 +1722,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         syncControlPanelView()
     }
 
-    private func applyEditableSongOrderDocument(_ updatedDocument: BlankTrackerDocument) {
-        blankDocument = updatedDocument
-        editableDocumentEditCoordinator.discardUndoHistory()
-        selectedSongPositionIndex = updatedDocument.currentPosition
-        currentPatternIndex = updatedDocument.currentPatternIndex
-        cursor = PatternCursor(row: 0, channel: 0, field: .note)
-        let metadata = updatedDocument.metadata
-        updateEditablePatternSelector(for: updatedDocument)
-        guard selectPatternForDisplay(updatedDocument.currentPatternIndex, in: metadata) else {
-            return
-        }
-        renderCurrentPattern(metadata: metadata)
-        syncControlPanelView()
-    }
-
     private func currentSongOrderEditorDisplayState() -> SongOrderEditorDisplayState {
         if let blankDocument {
             return SongOrderEditorDisplayState.editableDocument(
                 blankDocument,
-                isOrderMutationEnabled: !playbackEngine.state.isPlaying,
+                isOrderMutationEnabled: canEditStoppedArrangement,
                 isClearSongEnabled: clearSongDataCoordinator.canBegin
             )
         }
@@ -1813,24 +1774,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @discardableResult
     private func clearCurrentEditablePatternForEditing() -> Bool {
-        guard var document = blankDocument,
-              loadedMetadata == nil,
-              !playbackEngine.state.isPlaying,
-              EditorCommandAvailability.canClearCurrentPattern(
-                  hasBlankDocument: true,
-                  sourceContext: document.noteAuditionSourceContext
-              ) else {
-            return false
+        guard canEditStoppedArrangement else { return false }
+        return editableDocumentEditCoordinator.applyEdit(label: "Clear Current Pattern") {
+            $0.clearCurrentPattern()
         }
-
-        guard document.clearCurrentPattern(patternIndex: currentPatternIndex) else {
-            return false
-        }
-
-        return editableDocumentEditCoordinator.applyEdit(
-            label: "Clear Current Pattern",
-            updatedDocument: document
-        )
     }
 
     @objc
@@ -1876,7 +1823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     documentRevision: editableDocumentRevision,
                     document: document
                 ),
-                isPlaybackActive: playbackEngine.state.isPlaying,
+                isPlaybackActive: !isStoppedForDocumentEdits,
                 hasConflictingDocumentPresentation: hasConflict
             )
         }
@@ -1892,13 +1839,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     sourcePatternIndex: currentPatternIndex,
                     bridgeEligible: loadedModuleCanClearSongData()
                 ),
-                isPlaybackActive: playbackEngine.state.isPlaying,
+                isPlaybackActive: !isStoppedForDocumentEdits,
                 hasConflictingDocumentPresentation: hasConflict
             )
         }
         return ClearSongDataContext(
             source: .none,
-            isPlaybackActive: playbackEngine.state.isPlaying,
+            isPlaybackActive: !isStoppedForDocumentEdits,
             hasConflictingDocumentPresentation: hasConflict
         )
     }
@@ -1908,14 +1855,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // mutation therefore both reject a stale document or active transport.
         guard target.isCurrent(in: currentClearSongDataContext()) else { return false }
         switch target {
-        case let .editable(_, _, document):
-            var clearedDocument = document
-            clearedDocument.clearSongData()
-            guard clearedDocument != document else { return false }
-            cursor = .clearSongDataResetPosition
-            visibleGridRangesByRow = [:]
-            currentViewportState = nil
-            currentViewportLayout = nil
+        case .editable:
             return editableDocumentEditCoordinator.clearSongData()
         case let .loadedReadOnly(_, metadata, playbackSong, selection, sourcePatternIndex):
             guard let document = BlankTrackerDocument.makeEditableCopyClearingSongData(
@@ -2044,6 +1984,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         loadedModuleIdentity = nil
         blankDocument = document
         loadedMetadata = nil
+        songDuration.update(document: document, identity: editableDocumentIdentity)
         editableDocumentEditCoordinator.discardUndoHistory()
         playbackEngine.load(song: nil)
         loadedModuleSelection = .default
@@ -2117,9 +2058,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             document.selectInstrument(selectedInstrument)
             guard document.selection != previousSelection else { return false }
             cancelPreviewForSelectionChange()
-            let previousRevision = editableDocumentRevision
             blankDocument = document
-            retainPreparedEditablePlaybackSnapshot(afterNonContentChangeFrom: previousRevision)
             syncControlPanelView()
             return true
         }
@@ -2148,9 +2087,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             document.selectSample(selectedSample)
             guard document.selection != previousSelection else { return false }
             cancelPreviewForSelectionChange()
-            let previousRevision = editableDocumentRevision
             blankDocument = document
-            retainPreparedEditablePlaybackSnapshot(afterNonContentChangeFrom: previousRevision)
             syncControlPanelView()
             return true
         }
@@ -2230,7 +2167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if wasEditable {
                     return self.loadedMetadata == nil && self.editableDocumentIdentity == identity &&
                         self.preparedEditablePlaybackIdentity == identity &&
-                        self.preparedEditablePlaybackRevision == self.editableDocumentRevision
+                        self.preparedEditablePlaybackRevision == self.editableContentRevision
                 }
                 return self.loadedModuleIdentity == loadedIdentity && self.loadedMetadata != nil
             }, completion: { [weak self] started in
@@ -2480,7 +2417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
 
         if preparedEditablePlaybackIdentity == editableDocumentIdentity,
-           preparedEditablePlaybackRevision == editableDocumentRevision, playbackEngine.song != nil { return true }
+           preparedEditablePlaybackRevision == editableContentRevision, playbackEngine.song != nil { return true }
         let buildStart = timingSession?.beginPhase()
         let song = EditablePlaybackSongBuilder.build(from: document)
         timingSession?.recordPhase(
@@ -2493,7 +2430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         playbackEngine.loadEditableSnapshot(song: song, identity: editableDocumentIdentity,
             startContext: currentPlaybackStartContext(), loopEnabled: isLoopPlaybackEnabled, timingSession: timingSession)
         preparedEditablePlaybackIdentity = editableDocumentIdentity
-        preparedEditablePlaybackRevision = editableDocumentRevision
+        preparedEditablePlaybackRevision = editableContentRevision
         timingSession?.recordPhase(
             "editable_playback_engine_load_snapshot",
             startedAt: loadStart,
@@ -2887,6 +2824,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderCurrentPattern(metadata: metadata)
     }
 
+    private func currentEditableTrackerEditTarget() -> EditableTrackerEditTarget? {
+        guard isEditModeEnabled, loadedMetadata == nil, let blankDocument,
+              let version = currentEditableDocumentEditVersion,
+              !hasConflictingDocumentPresentation else { return nil }
+        let loopEpoch: UInt64?
+        if isStoppedForDocumentEdits {
+            guard blankDocument.currentPatternIndex == currentPatternIndex else { return nil }
+            loopEpoch = nil
+        } else {
+            guard playbackEngine.editableLoopPatternIndex(for: version.identity) == currentPatternIndex else { return nil }
+            loopEpoch = playbackEngine.timingTransportEpoch
+        }
+        return EditableTrackerEditTarget(version: version, patternIndex: currentPatternIndex,
+                                         cursor: cursor, octave: selectedOctave, liveLoopEpoch: loopEpoch)
+    }
+
     private func handlePatternEditInput(_ input: PatternEditInput) -> Bool {
         let sourceContext = currentEditorNoteAuditionSourceContext()
         let route = EditorNoteAuditionInputPolicy.route(
@@ -2895,83 +2848,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             sourceContext: sourceContext,
             isNoteField: cursor.field == .note
         )
+        let target = route.shouldMutatePattern ? currentEditableTrackerEditTarget() : nil
         let previewOutcome = route.shouldAttemptPreview
             ? attemptEditorNoteAuditionPreview(for: input, sourceContext: sourceContext)
             : .skipped(.missingRequest)
 
-        guard !route.shouldConsumeRepeatedNoteKey,
-              !route.shouldSuppressRepeatedMutation else {
-            return true
-        }
-
-        guard route.shouldMutatePattern,
-              var document = blankDocument,
-              loadedMetadata == nil else {
+        guard let target else {
             return route.shouldConsumeNonMutatingInput(previewOutcome: previewOutcome)
         }
 
-        let didMutate: Bool
-        switch input {
-        case let .noteKey(character, _):
-            didMutate = document.enterNote(
-                trackerKey: character,
-                octave: selectedOctave,
-                row: cursor.row,
-                channel: cursor.channel,
-                patternIndex: currentPatternIndex
-            )
-        case .keyOff:
-            didMutate = document.enterKeyOff(row: cursor.row, channel: cursor.channel, patternIndex: currentPatternIndex)
-        case .repeatedKeyOff:
-            didMutate = false
-        case .clearField:
-            didMutate = document.clearField(
-                editablePatternCellField(for: cursor.field),
-                row: cursor.row,
-                channel: cursor.channel,
-                patternIndex: currentPatternIndex
-            )
-        case .repeatedClearField:
-            didMutate = false
-        case .hexDigit:
-            didMutate = false
-        }
-
-        guard didMutate else {
+        switch editableDocumentEditCoordinator.applyEdit(input, at: target) {
+        case .committed:
+            return true
+        case let .unchanged(row):
+            cursor.row = row
+            if let metadata = displayedMetadata { renderCurrentPattern(metadata: metadata) }
+            return true
+        case .rejected:
             return false
         }
-
-        let editedPattern = document.pattern(for: currentPatternIndex) ?? document.pattern
-        cursor.row = TrackerEditStep.advancedRow(after: cursor.row, rowCount: editedPattern.rowCount)
-        blankDocument = document
-        editableDocumentEditCoordinator.discardUndoHistory()
-        scheduleEditablePatternLoopRefreshIfNeeded(from: document)
-        renderCurrentPattern(metadata: document.metadata)
-        syncControlPanelView()
-        return true
-    }
-
-    private func editablePatternCellField(for field: PatternCursorField) -> EditablePatternCellField {
-        switch field {
-        case .note:
-            return .note
-        case .instrument:
-            return .instrument
-        case .volume:
-            return .volume
-        case .effectType:
-            return .effectType
-        case .effectParam:
-            return .effectParam
-        }
-    }
-
-    private func scheduleEditablePatternLoopRefreshIfNeeded(from document: BlankTrackerDocument) {
-        guard loadedMetadata == nil,
-              playbackEngine.isPatternLoopPlaybackActive else {
-            return
-        }
-        playbackEngine.requestEditablePatternLoopRefresh(song: EditablePlaybackSongBuilder.build(from: document))
     }
 
     private func handlePatternNoteKeyRelease(_ character: Character) -> Bool {

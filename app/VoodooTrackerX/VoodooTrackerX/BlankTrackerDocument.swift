@@ -860,6 +860,13 @@ struct BlankTrackerDocument: Equatable {
     let instrumentPalette: [Int: PlaybackInstrument]
     var patterns: [XMPatternData]
 
+    /// Compares the authored value independently of browser navigation and editor focus.
+    func hasSameContent(as other: BlankTrackerDocument) -> Bool {
+        title == other.title && songLength == other.songLength && restartPosition == other.restartPosition &&
+            tempo == other.tempo && speed == other.speed && orderTable == other.orderTable &&
+            patterns == other.patterns && instrumentPalette == other.instrumentPalette
+    }
+
     var pattern: XMPatternData {
         get {
             pattern(for: currentPatternIndex)
@@ -1546,6 +1553,17 @@ struct BlankTrackerDocument: Equatable {
             .clampedToAvailableSampleSlots(eligibleSlots)
     }
 
+    /// Retains later editing focus when its instrument and sample destination remain available.
+    mutating func preserveValidSelection(from source: BlankTrackerDocument) {
+        let focus = source.selection
+        guard instrument(forInstrument: focus.selectedInstrument) != nil else { return }
+        selectInstrument(focus.selectedInstrument)
+        if sampleSlotPresentationRows(forInstrument: focus.selectedInstrument)
+            .contains(where: { $0.sampleSlot == focus.selectedSample }) {
+            selectSample(focus.selectedSample)
+        }
+    }
+
     /// Selects an existing order position and displays the pattern referenced by that order.
     @discardableResult
     mutating func selectOrderPositionForNavigation(_ orderPosition: Int) -> Bool {
@@ -1952,7 +1970,10 @@ struct BlankTrackerDocument: Equatable {
         }
 
         let cell = patterns[storageIndex].rows[row][channel]
-        patterns[storageIndex].rows[row][channel] = cell.clearing(field)
+        let updated = cell.clearing(field)
+        if cell != updated {
+            patterns[storageIndex].rows[row][channel] = updated
+        }
         return true
     }
 
@@ -2409,13 +2430,16 @@ struct BlankTrackerDocument: Equatable {
         storageIndex: Int
     ) {
         let cell = patterns[storageIndex].rows[row][channel]
-        patterns[storageIndex].rows[row][channel] = XMPatternEventCell(
+        let updated = XMPatternEventCell(
             note: note,
             instrument: instrument ?? cell.instrument,
             volumeColumn: cell.volumeColumn,
             effectType: cell.effectType,
             effectParam: cell.effectParam
         )
+        if cell != updated {
+            patterns[storageIndex].rows[row][channel] = updated
+        }
     }
 
     private mutating func replacePattern(_ newValue: XMPatternData) {
@@ -2446,6 +2470,19 @@ private extension XMPatternEventCell {
 }
 
 enum EditablePlaybackSongBuilder {
+    /// Projects the active pattern against the existing song and sample catalog for a live cell edit.
+    static func refreshingPattern(_ pattern: XMPatternData, in song: PlaybackSong) -> PlaybackSong {
+        var patterns = song.patternsByIndex
+        patterns[pattern.index] = playbackPattern(from: pattern)
+        return PlaybackSong(
+            title: song.title, orders: song.orders, patternsByIndex: patterns,
+            instrumentsByIndex: song.instrumentsByIndex, restartOrderIndex: song.restartOrderIndex,
+            endBehavior: song.endBehavior, initialTiming: song.initialTiming,
+            usesLinearFrequencyTable: song.usesLinearFrequencyTable,
+            xmSampleSlotProvenanceByInstrument: song.xmSampleSlotProvenanceByInstrument
+        )
+    }
+
     static func build(
         from document: BlankTrackerDocument,
         endBehavior: PlaybackEndBehavior = .stopAtEnd

@@ -4731,13 +4731,19 @@ extension SelectedOriginConsumerTests {
                 var updated = document
                 XCTAssertTrue(updated.enterNote(trackerKey: iteration % 2 == 0 ? "w" : "e", octave: 4,
                     row: 0, channel: 0, patternIndex: 0))
-                XCTAssertTrue(editor.applyEdit(label: "Enter Note", updatedDocument: updated))
+                XCTAssertTrue(editor.applyEdit(label: "Enter Note") { document in
+                    document = updated
+                    return true
+                })
             }
             run("late_edit_to_early_play", expectedConstructors: 1) {
                 var updated = document
                 XCTAssertTrue(updated.enterNote(trackerKey: iteration % 2 == 0 ? "w" : "e", octave: 4,
                     row: 63, channel: 0, patternIndex: 15))
-                XCTAssertTrue(editor.applyEdit(label: "Enter Note", updatedDocument: updated))
+                XCTAssertTrue(editor.applyEdit(label: "Enter Note") { document in
+                    document = updated
+                    return true
+                })
             }
             run("sample_volume_to_selected_late_play", order: 15, expectedConstructors: 1) {
                 XCTAssertTrue(editor.setSampleVolume(instrumentAt: 0, sampleAt: 0, volume: UInt8(40 + iteration)))
@@ -4749,11 +4755,17 @@ extension SelectedOriginConsumerTests {
                     var updated = document
                     XCTAssertTrue(updated.enterNote(trackerKey: iteration % 2 == 0 ? "w" : "e", octave: 4,
                         row: row, channel: 0, patternIndex: 0))
-                    XCTAssertTrue(editor.applyEdit(label: "Enter Note", updatedDocument: updated))
+                    XCTAssertTrue(editor.applyEdit(label: "Enter Note") { document in
+                        document = updated
+                        return true
+                    })
                 }
             }
         }
-        XCTAssertFalse(editor.applyEdit(label: "No-op", updatedDocument: document))
+        XCTAssertFalse(editor.applyEdit(label: "No-op") { document in
+            document = document
+            return true
+        })
         engine.load(song: nil)
         if let path = ProcessInfo.processInfo.environment["VTX_PLANNING_EVIDENCE_ROOT"] {
             let root = URL(fileURLWithPath: path).resolvingSymlinksInPath()

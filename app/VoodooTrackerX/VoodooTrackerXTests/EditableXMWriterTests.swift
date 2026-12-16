@@ -1360,13 +1360,22 @@ final class EditableXMWriterTests: XCTestCase {
 
         var arranged = document
         XCTAssertTrue(arranged.createBlankPatternAndSelectForEditing())
-        XCTAssertTrue(coordinator.applyEdit(label: "New Pattern", updatedDocument: arranged))
+        XCTAssertTrue(coordinator.applyEdit(label: "New Pattern") { document in
+            document = arranged
+            return true
+        })
         arranged = document
         XCTAssertTrue(arranged.insertOrderAfterSelected())
-        XCTAssertTrue(coordinator.applyEdit(label: "Insert Order", updatedDocument: arranged))
+        XCTAssertTrue(coordinator.applyEdit(label: "Insert Order") { document in
+            document = arranged
+            return true
+        })
         arranged = document
         XCTAssertTrue(arranged.assignPatternToSelectedOrder(1))
-        XCTAssertTrue(coordinator.applyEdit(label: "Assign Pattern", updatedDocument: arranged))
+        XCTAssertTrue(coordinator.applyEdit(label: "Assign Pattern") { document in
+            document = arranged
+            return true
+        })
 
         func enter(
             _ key: Character,
@@ -1385,7 +1394,10 @@ final class EditableXMWriterTests: XCTestCase {
                 channel: channel,
                 patternIndex: pattern
             ))
-            XCTAssertTrue(coordinator.applyEdit(label: "Enter Note", updatedDocument: updated))
+            XCTAssertTrue(coordinator.applyEdit(label: "Enter Note") { document in
+                document = updated
+                return true
+            })
         }
 
         enter("m", octave: 4, row: 0, channel: 0, pattern: 0, instrument: 1) // B-4, S01

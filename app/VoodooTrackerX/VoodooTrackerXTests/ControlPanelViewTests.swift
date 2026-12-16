@@ -640,12 +640,18 @@ final class SongDurationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(model.durationSeconds), 7.68, accuracy: 1 / 48_000.0)
         var edited = current
         edited.patterns[0].rows[0][0] = .init(note: 0, instrument: 0, volumeColumn: 0, effectType: 15, effectParam: 3)
-        XCTAssertTrue(coordinator.applyEdit(label: "Change Timing", updatedDocument: edited))
+        XCTAssertTrue(coordinator.applyEdit(label: "Change Timing") { document in
+            document = edited
+            return true
+        })
         XCTAssertNil(model.durationSeconds)
         await waitForDuration(model)
         XCTAssertEqual(try XCTUnwrap(model.durationSeconds), 3.84, accuracy: 1 / 48_000.0)
         let generation = model.generation
-        XCTAssertFalse(coordinator.applyEdit(label: "No Change", updatedDocument: current))
+        XCTAssertFalse(coordinator.applyEdit(label: "No Change") { document in
+            document = current
+            return true
+        })
         XCTAssertEqual(model.generation, generation)
         XCTAssertTrue(coordinator.undo())
         await waitForDuration(model)

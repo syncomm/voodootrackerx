@@ -4,34 +4,13 @@ import XCTest
 @MainActor
 final class EditableDocumentEditCoordinatorTests: XCTestCase {
     func testPreparedEditableSnapshotSurvivesNavigationButPendingContentEditStaysStale() {
-        let identity = UUID()
-        let harness = EditHarness(context: .editable(
-            document: documentWithArrangedSongDataAndPalette(), isPlaybackActive: false
-        ))
-        var preparedRevision: UInt64? = UInt64(harness.revision)
-
-        XCTAssertTrue(harness.navigationCoordinator.selectOrderPosition(0))
-        preparedRevision = EditablePlaybackSnapshotRevisionPolicy.afterNonContentChange(
-            preparedIdentity: identity, preparedRevision: preparedRevision, documentIdentity: identity,
-            previousRevision: 0, currentRevision: UInt64(harness.revision)
-        )
-        XCTAssertEqual(preparedRevision, UInt64(harness.revision))
-
-        XCTAssertTrue(harness.coordinator.setSampleVolume(instrumentAt: 0, sampleAt: 1, volume: 31))
-        XCTAssertTrue(harness.navigationCoordinator.selectOrderPosition(2))
-        preparedRevision = EditablePlaybackSnapshotRevisionPolicy.afterNonContentChange(
-            preparedIdentity: identity, preparedRevision: preparedRevision, documentIdentity: identity,
-            previousRevision: UInt64(harness.revision - 1), currentRevision: UInt64(harness.revision)
-        )
-        XCTAssertNotEqual(preparedRevision, UInt64(harness.revision))
-        XCTAssertEqual(EditablePlaybackSnapshotRevisionPolicy.afterNonContentChange(
-            preparedIdentity: identity, preparedRevision: 0, documentIdentity: UUID(),
-            previousRevision: 0, currentRevision: 1
-        ), 0)
-        XCTAssertEqual(EditablePlaybackSnapshotRevisionPolicy.afterNonContentChange(
-            preparedIdentity: nil, preparedRevision: 0, documentIdentity: nil,
-            previousRevision: 0, currentRevision: 1
-        ), 0)
+        let original = documentWithArrangedSongDataAndPalette()
+        var document = original
+        XCTAssertTrue(document.selectOrderPositionForNavigation(0))
+        XCTAssertTrue(document.hasSameContent(as: original))
+        XCTAssertTrue(document.setSampleVolume(instrumentAt: 0, sampleAt: 1, volume: 31))
+        XCTAssertTrue(document.selectOrderPositionForNavigation(2))
+        XCTAssertFalse(document.hasSameContent(as: original))
     }
 
     func testEditableNavigationCreatesNoUndoAndContentUndoRedoKeepsCanonicalPositionAndView() throws {
@@ -131,9 +110,15 @@ final class EditableDocumentEditCoordinatorTests: XCTestCase {
         var edited = before
         XCTAssertTrue(edited.enterNote(trackerKey: "q", octave: 4, row: 0, channel: 0))
         let harness = EditHarness(context: .editable(document: before, isPlaybackActive: false))
-        XCTAssertTrue(harness.coordinator.applyEdit(label: "Enter Note", updatedDocument: edited))
+        XCTAssertTrue(harness.coordinator.applyEdit(label: "Enter Note") { document in
+            document = edited
+            return true
+        })
         harness.context = .loadedReadOnly
-        XCTAssertFalse(harness.coordinator.applyEdit(label: "Blocked Edit", updatedDocument: .makeDefault()))
+        XCTAssertFalse(harness.coordinator.applyEdit(label: "Blocked Edit") { document in
+            document = .makeDefault()
+            return true
+        })
         XCTAssertFalse(harness.coordinator.canUndo)
         XCTAssertFalse(harness.coordinator.undo())
         XCTAssertEqual(harness.appliedDocuments, [edited])
@@ -144,7 +129,10 @@ final class EditableDocumentEditCoordinatorTests: XCTestCase {
         var edited = before
         XCTAssertTrue(edited.enterNote(trackerKey: "q", octave: 4, row: 0, channel: 0))
         let harness = EditHarness(context: .editable(document: before, isPlaybackActive: true))
-        XCTAssertFalse(harness.coordinator.applyEdit(label: "Enter Note", updatedDocument: edited))
+        XCTAssertFalse(harness.coordinator.applyEdit(label: "Enter Note") { document in
+            document = edited
+            return true
+        })
         XCTAssertFalse(harness.coordinator.renameInstrument(at: 0, name: "Blocked Rename"))
         XCTAssertTrue(harness.appliedDocuments.isEmpty)
     }
@@ -163,7 +151,10 @@ final class EditableDocumentEditCoordinatorTests: XCTestCase {
         var cleared = before
         XCTAssertTrue(cleared.clearCurrentPattern())
         let harness = EditHarness(context: .editable(document: before, isPlaybackActive: false))
-        XCTAssertTrue(harness.coordinator.applyEdit(label: "Clear Current Pattern", updatedDocument: cleared))
+        XCTAssertTrue(harness.coordinator.applyEdit(label: "Clear Current Pattern") { document in
+            document = cleared
+            return true
+        })
         XCTAssertEqual(harness.editableDocument?.pattern.rows[0][0], .empty)
         XCTAssertEqual(harness.editableDocument?.instrumentPalette, preservedPalette)
         XCTAssertEqual(harness.appliedDocuments, [cleared])
@@ -1708,7 +1699,10 @@ final class EditableDocumentEditCoordinatorTests: XCTestCase {
         let after = documentWithInstrumentName("Snapshot", panning: 241)
         let harness = EditHarness(context: .editable(document: before, isPlaybackActive: false))
 
-        XCTAssertTrue(harness.coordinator.applyEdit(label: "Snapshot Test", updatedDocument: after))
+        XCTAssertTrue(harness.coordinator.applyEdit(label: "Snapshot Test") { document in
+            document = after
+            return true
+        })
         XCTAssertEqual(harness.editableDocument?.instrumentPalette[1]?.samples.first?.panning, 241)
 
         XCTAssertTrue(harness.coordinator.undo())
@@ -1766,7 +1760,10 @@ final class EditableDocumentEditCoordinatorTests: XCTestCase {
         let harness = EditHarness(context: .editable(document: before, isPlaybackActive: false))
 
         XCTAssertEqual(after.noteAuditionAvailability, beforeAudition)
-        XCTAssertTrue(harness.coordinator.applyEdit(label: "Snapshot Test", updatedDocument: after))
+        XCTAssertTrue(harness.coordinator.applyEdit(label: "Snapshot Test") { document in
+            document = after
+            return true
+        })
         XCTAssertEqual(harness.editableDocument?.instrumentPalette[1]?.panningEnvelope, afterPanningEnvelope)
         XCTAssertEqual(harness.editableDocument?.instrumentPalette[1]?.autoVibrato, afterAutoVibrato)
         XCTAssertEqual(harness.editableDocument?.instrumentPalette[1]?.samples.first?.panning, 37)

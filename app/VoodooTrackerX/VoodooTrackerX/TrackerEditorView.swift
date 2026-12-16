@@ -401,6 +401,18 @@ enum PatternEditInput: Equatable {
     }
 }
 
+extension PatternCursorField {
+    var editableCellField: EditablePatternCellField {
+        switch self {
+        case .note: .note
+        case .instrument: .instrument
+        case .volume: .volume
+        case .effectType: .effectType
+        case .effectParam: .effectParam
+        }
+    }
+}
+
 enum PatternEditEngine {
     static func isTrackerNoteKey(_ character: Character) -> Bool {
         TrackerNoteKeyMap.isTrackerNoteKey(character)

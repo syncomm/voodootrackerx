@@ -325,8 +325,10 @@ These probes consume the actual shared C core, not device capture or a new FT2
 reference extraction. G41C's historical host/reference evidence above is credited
 only within its original scope. The 56 unavailable historical controls remain
 NOT RERUN; no fresh 608-case pass is claimed. Post-song transport tails, the
-separate one-LSB sum-order residual, #566/physical idle-cold qualification,
-performance/RT hardening and final cross-family release acceptance remain OPEN.
+separate one-LSB sum-order residual, performance/RT hardening and final
+cross-family release acceptance retain their own gates. The
+[roadmap](roadmap.md#physical-idle-and-cold-start-qualification) records the
+separate physical host disposition.
 No new listening requirement, performance exception, backend freeze or release
 claim follows from this unchanged-product closure.
 

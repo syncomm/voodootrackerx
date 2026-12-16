@@ -700,6 +700,12 @@ and normalization details.
 - Pattern-bank viewing is distinct from order assignment. Normal Play follows
   the selected order, Play Current Pattern follows the viewed pattern, and live
   POS/PTN follow is transient rather than an editable document mutation.
+- The control panel shows authored starting Speed and BPM while stopped.
+  Stopped editable documents can change either field in the shared Undo
+  history. During playback the fields show the effective timing from the
+  current playback head, including timing changes at a repeated row coordinate.
+  Pending Play shows starting values. Stop restores the current source's
+  starting values. See the [timing control behavior](tracker-behavior-spec.md#speed-and-bpm).
 - Note entry writes the selected instrument; key-off and field clearing work.
   Direct hexadecimal field edits are not wired through the app handler. Cursor
   navigation and display-text selection work; structured pattern clipboard

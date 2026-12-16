@@ -212,10 +212,14 @@ bounded contracts; they do not establish full command or audible parity.
   justified within that same compatibility target.
 - Reconcile absent-keymap implementation/compatibility with [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
   before backend freeze, with bridge/writer admission decisions separately owned.
-- Deliver live Speed/BPM readouts and stopped-editable timing controls using
-  the shared timing authority.
-- Extend private-corpus metadata/inventory tooling for useful prioritization,
-  with explicit local inputs and public-safe reporting.
+- B12 live Speed/BPM and stopped timing authority is **CLOSED** for the
+  [control panel](tracker-behavior-spec.md#speed-and-bpm). Effective timing
+  follows the admitted playback head. Stopped edits share canonical Undo,
+  Song Time refresh and prepared playback validation. Submitted-head
+  qualification and Gregory's hands-on acceptance and merge are required.
+- B13 delivers supported effect-letter display and addresses the targeted
+  private-corpus metadata gap using explicit local inputs and public-safe
+  reporting. The controlled Tartarus update and Wave C follow.
 - Rerun the final closure matrix and pass the composition, playback, listening,
   and performance release gate; then establish the effects/backend freeze.
 
@@ -247,7 +251,7 @@ NOT RERUN. Gregory retains final cross-family discovery and release acceptance.
 The bounded post-song host/offline tail decision shipped through #574. Physical
 8 GiB desktop qualification is UNTESTED. Proposed ADR 015 retains that future
 scalability study separately from the v0.5 release gates.
-The registered planning gates, callback real-time safety, live timing and labels,
+The registered planning gates, callback real-time safety, effect labels,
 and cross-family pre-freeze qualification retain their existing owners.
 
 Ordinary optimized Xcode Release test-bundle instrumentation remains a separate

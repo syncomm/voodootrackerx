@@ -853,12 +853,22 @@ struct BlankTrackerDocument: Equatable {
     let currentPosition: Int
     let restartPosition: Int
     let currentPatternIndex: Int
-    let tempo: Int
-    let speed: Int
+    private(set) var tempo: Int
+    private(set) var speed: Int
     let orderTable: [Int]
     var selection: TrackerEditorSelection
     let instrumentPalette: [Int: PlaybackInstrument]
     var patterns: [XMPatternData]
+
+    var initialTiming: PlaybackTiming { .init(speed: speed, bpm: tempo) }
+
+    /// Changes the authored header timing within an editable document transaction.
+    mutating func changeInitialTiming(_ timing: PlaybackTiming) -> Bool {
+        guard timing.speed > 0, timing.bpm > 0, timing != initialTiming else { return false }
+        speed = timing.speed
+        tempo = timing.bpm
+        return true
+    }
 
     /// Compares the authored value independently of browser navigation and editor focus.
     func hasSameContent(as other: BlankTrackerDocument) -> Bool {

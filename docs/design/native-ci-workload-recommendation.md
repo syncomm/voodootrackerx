@@ -54,7 +54,7 @@ mixed scope or uncertain semantics require full admission.
 ## Physical workload and ordinary Debug coverage
 
 The native helper requires 103 app ASan / 69 package ASan /
-1,934 optimized app / 1,020 optimized package cases and four expected traps. The app
+1,938 optimized app / 1,020 optimized package cases and four expected traps. The app
 count includes the five Clear Song Data admission regressions and two additional
 writer/export keymap tests, two pan-Q8 runtime/writer cases and one logical pan
 release runtime guard and one warm volume-reset runtime guard; the package count
@@ -72,8 +72,10 @@ Song callback coverage replaces two stale-output contention cases with two
 admission cases and adds one inspection stress case, two prepared-storage
 cases and four registration lifecycle cases. Editor preview adds three cases
 covering release/replacement PCM, natural completion and hard invalidation,
-and dense retrigger bounds. Selected ASan cases are unchanged.
-Debug discovery is 1,934 app / 1,035 package without method execution.
+and dense retrigger bounds. Live Speed/BPM adds four app cases for stopped
+transactions, exact native display, replay/export and reentrant publication.
+Selected ASan cases are unchanged.
+Debug discovery is 1,938 app / 1,035 package without method execution.
 Missing/replaced new selectors and stale 994-/1,000-/1,007-/1,012-case summaries are negative
 controls alongside existing roster failures. The G31
 pan assertion is renamed, without adding a case. Count controls reject stale,

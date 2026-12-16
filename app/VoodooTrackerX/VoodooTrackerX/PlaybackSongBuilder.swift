@@ -85,10 +85,7 @@ enum PlaybackSongBuilder {
             instrumentsByIndex: loadedInstrumentState.instrumentsByIndex,
             restartOrderIndex: 0,
             endBehavior: endBehavior,
-            initialTiming: PlaybackTiming(
-                speed: metadata.defaultTempo > 0 ? metadata.defaultTempo : PlaybackTiming.xmDefault.speed,
-                bpm: metadata.defaultBPM > 0 ? metadata.defaultBPM : PlaybackTiming.xmDefault.bpm
-            ),
+            initialTiming: metadata.initialPlaybackTiming,
             usesLinearFrequencyTable: metadata.usesLinearFrequencyTable,
             xmSampleSlotProvenanceByInstrument: loadedInstrumentState.sampleSlotProvenanceByInstrument
         )

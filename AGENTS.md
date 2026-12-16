@@ -186,8 +186,12 @@ The canonical maintainer Debug executable is:
 - Route every editable-content mutation through
   `EditableDocumentEditCoordinator.applyEdit`.
 - One user action creates at most one labeled Undo edit. Cancelled, invalid,
-  stale, read-only, playing, conflicting, same-target, and no-op paths create no
+  stale, read-only, conflicting, same-target, and no-op paths create no
   mutation, revision, or history.
+- Undo and Redo require stopped transport. The
+  [ADR 010](docs/decisions/010-whole-document-edit-undo.md#transport-admission)
+  exception admits only supported tracker cell edits in the installed editable
+  Loop's pattern. Other content edits require stopped transport.
 - Keep source URLs and loaded-source ownership out of editable value snapshots.
 - Save and source replacement must never be inferred from Export or Make
   Editable Copy behavior.

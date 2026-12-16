@@ -824,6 +824,15 @@ final class PlaybackEngine: PlaybackTransport {
         state.isPlaying && activePatternLoopRange != nil
     }
 
+    /// Returns the pattern owned by an installed editable Loop for this document.
+    func editableLoopPatternIndex(for identity: UUID) -> Int? {
+        guard isPatternLoopPlaybackActive, !isPreparingPlayback, preparedEditableSourceIdentity == identity,
+              (audioEngine as? RuntimeCMixerUserLoopConsuming)?.hasRuntimeUserLoop == true,
+              let session = userLoopPreparationSession,
+              !session.isCancelled, session.scope.transportKind == .explicitLoop else { return nil }
+        return activePatternLoopRange?.patternIndex
+    }
+
 #if DEBUG
     var isRuntimeCMixerSongEndStopPendingForTesting: Bool {
         runtimeCMixerSongEndStopPending
@@ -958,6 +967,13 @@ final class PlaybackEngine: PlaybackTransport {
         if state.isPlaying {
             restartTimer()
         }
+    }
+
+    /// Sends the current canonical pattern through the existing latest-wins Loop refresh channel.
+    func requestEditablePatternLoopRefresh(pattern: XMPatternData, identity: UUID) {
+        guard editableLoopPatternIndex(for: identity) == pattern.index,
+              let source = isolatedPatternLoopPlaybackRestoreState?.sourceSong ?? song else { return }
+        requestEditablePatternLoopRefresh(song: EditablePlaybackSongBuilder.refreshingPattern(pattern, in: source))
     }
 
     func requestEditablePatternLoopRefresh(song refreshedSong: PlaybackSong) {

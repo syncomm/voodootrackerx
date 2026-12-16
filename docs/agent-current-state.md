@@ -601,13 +601,13 @@ Use `docs/audio-comparison.md` for reference-render work,
 
 - Opened modules remain loaded, read-only sources. Audition and audio export do
   not make them editable or grant source ownership.
-- Blank documents and editable copies are value-owned. Instrument/sample edits,
-  Clear Current Pattern, and Clear Song Data use
-  `EditableDocumentEditCoordinator.applyEdit` with at most one labeled Undo
-  edit per action; rejected and no-op requests create none. Legacy pattern entry
-  and several pattern/order updates still replace document values and clear
-  history. Uniform content-mutation/Undo authority is not yet complete; see
-  [ADR 010](decisions/010-whole-document-edit-undo.md).
+- Blank documents and editable copies are value-owned. Tracker entry and
+  clearing, pattern/order operations, Clear Song Data and instrument/sample
+  edits use `EditableDocumentEditCoordinator.applyEdit` and share one 20-level
+  Undo history. Rejected and unchanged requests leave the content revision and
+  history intact. Active editable Loop accepts tracker cell edits in its playing
+  pattern while Edit mode is on. Stop retains their history for stopped-only
+  Undo and Redo. See [ADR 010](decisions/010-whole-document-edit-undo.md).
 - [ADR 014](decisions/014-loaded-xm-editable-copy-planning.md) owns loaded-XM
   editable-copy planning. Its results are `exact`,
   Profile-v1 `normalized`, or `unavailable`. Exact and approved normalized plans
@@ -705,8 +705,9 @@ and normalization details.
   navigation and display-text selection work; structured pattern clipboard
   menu actions remain disabled.
 - Pattern New/Duplicate/Clear/assignment and order Insert/Delete/Duplicate/Move/
-  PTN-step work. Active editable loops refresh edited pattern data at the loop
-  boundary, coalesce newer requests, and cancel pending refresh on Stop.
+  PTN-step work. Editable Loop cell edits publish the changed pattern through
+  the existing refresh channel. The current pass retains its source until an
+  eligible boundary, newer requests coalesce, and Stop cancels pending refresh.
 - Meaningful editable work is confirmed before New or Open replacement. Clear
   Song Data is stopped-only, confirmed, and undoable. WAV and M4A export share a
   re-entry gate.

@@ -198,6 +198,10 @@ bounded contracts; they do not establish full command or audible parity.
   broader host/offline mode and rate evidence in the final audit, with Codex
   execution. A5 coverage belongs to that audit.
   These gates precede an immutable candidate/tag; release/freeze stay HOLD.
+- B11 canonical edit and Undo authority is **CLOSED** for shipped editable
+  content routes. Active editable Loop cell edits use the same history, with
+  stopped-only Undo and Redo. Acceptance requires submitted-head qualification
+  and Gregory's physical review and merge. [ADR 010](decisions/010-whole-document-edit-undo.md)
 - Close remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
   Closed G40/G41 scopes remain distinct from remaining E-command,
@@ -208,10 +212,6 @@ bounded contracts; they do not establish full command or audible parity.
   justified within that same compatibility target.
 - Reconcile absent-keymap implementation/compatibility with [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
   before backend freeze, with bridge/writer admission decisions separately owned.
-- Reconcile live pattern-entry mutation and Undo authority with the canonical
-  edit path while preserving the shipped loop-and-edit composition workflow.
-  Related legacy pattern/order value replacements that discard history need
-  the same authority reconciliation; their editing capabilities remain shipped.
 - Deliver live Speed/BPM readouts and stopped-editable timing controls using
   the shared timing authority.
 - Extend private-corpus metadata/inventory tooling for useful prioritization,
@@ -386,11 +386,9 @@ validate that workflow. It remains complete within its released scope.
   explicit handling of preserved/removed rows, exact Undo, and stable order
   references. New and Duplicate currently retain the existing pattern length.
 
-Live edit/Undo authority remains a Phase 2 obligation. Broader loop ranges or
-live retargeting remain separately scoped transport enhancements; the supported
-loop-and-edit workflow already works. Additional arrangement utilities or
-shortcuts require a concrete gap and scope rather than a generic completion
-milestone.
+Broader loop ranges and live retargeting remain separately scoped transport
+enhancements. Additional arrangement utilities and shortcuts require a concrete
+gap and scope.
 
 Exit: the approved field/selection/length editing scope works over the shipped
 arrangement workflow, with coherent navigation, one edit/Undo authority, and

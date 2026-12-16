@@ -133,6 +133,9 @@ inside the bank grid (keep it a label/state grid); no cross-module pattern impor
   allocate missing pattern numbers.
 - Pattern Bank single-click is view-only: it changes the displayed pattern without changing the
   selected order or its reference. Double-click remains the explicit assignment gesture.
+- Effective pattern and order changes enter the shared stopped-editable Undo
+  history. A same-reference assignment can restore the order's viewed pattern
+  without creating an edit. See [ADR 010](../decisions/010-whole-document-edit-undo.md).
 - Transport actions here drive the same engine as the main window — no second playback path.
 - Clear Song is a deliberate danger action; it must provably preserve the instrument and sample
   tables.

@@ -1,0 +1,444 @@
+import AppKit
+import XCTest
+
+#if DEBUG
+@MainActor
+final class AppDocumentEditTests: XCTestCase {
+    func testTrackerAndSongOrderActionsShareOneChronologicalHistory() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        try app.send(ApplicationMenuBuilder.Actions.showSongOrderEditor)
+        app.controls.editModeButton.performClick(nil)
+        var history: [(label: String, before: BlankTrackerDocument, after: BlankTrackerDocument)] = []
+        func record(_ label: String, _ perform: () throws -> Void) throws {
+            let before = try app.document()
+            let revision = app.delegate.contentRevisionForTesting
+            try perform()
+            let after = try app.document()
+            XCTAssertFalse(after.hasSameContent(as: before), label)
+            XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 1, label)
+            try app.checkHistory(undo: label)
+            history.append((label, before, after))
+        }
+
+        try record("Enter Note") { try app.key(6, "z") }
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 1)
+        XCTAssertTrue(app.text.string.contains("C-4"))
+        try record("New Instrument") { try app.send(ApplicationMenuBuilder.Actions.newInstrument) }
+        try record("Enter Key-Off") { try app.key(50, String(UnicodeScalar(96))) }
+        XCTAssertEqual(try app.document().pattern.rows[1][0].note, 97)
+        try app.key(126)
+        try record("Clear Field") { try app.key(51) }
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 2)
+
+        try record("New Pattern") { try app.orderButton("createNewPattern:").performClick(nil) }
+        let order = try XCTUnwrap(app.delegate.songOrderEditorForTesting?.window?.contentView as? SongOrderEditorContentView)
+        XCTAssertEqual(order.displayState.orderRows[0].patternIndex, 0)
+        XCTAssertEqual(try app.document().currentPatternIndex, 1)
+        XCTAssertEqual(app.controls.patternSelector.indexOfSelectedItem, 1)
+        try record("Assign Pattern") { try app.clickPattern(1, count: 2) }
+        let assigned = app.delegate.contentRevisionForTesting
+        try app.clickPattern(0, count: 1)
+        XCTAssertEqual(try app.document().currentPatternIndex, 0)
+        XCTAssertEqual(order.displayState.orderRows[0].patternIndex, 1)
+        try app.clickPattern(1, count: 2)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, assigned)
+        XCTAssertEqual(try app.document().currentPatternIndex, 1)
+        XCTAssertFalse(try app.orderButton("moveSelectedOrderDown:", titled: "▼ MOVE DOWN").isEnabled)
+
+        try record("Duplicate Pattern") { try app.orderButton("duplicateCurrentPattern:").performClick(nil) }
+        XCTAssertEqual(try app.document().currentPatternIndex, 2)
+        XCTAssertEqual(order.displayState.orderRows[0].patternIndex, 1)
+        try record("Insert Order") { try app.orderButton("insertOrderAfterSelected:").performClick(nil) }
+        try record("Duplicate Order") { try app.orderButton("duplicateSelectedOrder:").performClick(nil) }
+        XCTAssertEqual(order.displayState.orderRows.map(\.patternIndex), [1, 1, 1])
+        try record("Assign Pattern") { try app.orderButton("stepSelectedOrderPatternUp:").performClick(nil) }
+        XCTAssertEqual(order.displayState.orderRows.map(\.patternIndex), [1, 1, 2])
+        XCTAssertFalse(try app.orderButton("stepSelectedOrderPatternUp:", titled: "+").isEnabled)
+        try record("Move Order Up") { try app.orderButton("moveSelectedOrderUp:").performClick(nil) }
+        XCTAssertEqual(order.displayState.orderRows.map(\.patternIndex), [1, 2, 1])
+        try record("Move Order Down") { try app.orderButton("moveSelectedOrderDown:").performClick(nil) }
+        try record("Delete Order") { try app.orderButton("deleteSelectedOrder:").performClick(nil) }
+        try record("Assign Pattern") { try app.orderButton("stepSelectedOrderPatternDown:").performClick(nil) }
+        XCTAssertEqual(order.displayState.orderRows.map(\.patternIndex), [1, 0])
+        XCTAssertTrue(app.text.string.contains("C-4"))
+        try record("Clear Current Pattern") { try app.orderButton("clearCurrentPattern:").performClick(nil) }
+
+        for edit in history.reversed() {
+            try app.checkHistory(undo: edit.label)
+            let revision = app.delegate.contentRevisionForTesting
+            try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+            XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 1, edit.label)
+            XCTAssertTrue(try app.document().hasSameContent(as: edit.before), edit.label)
+            XCTAssertEqual(order.displayState.selectedOrderPosition, try app.document().currentPosition)
+            XCTAssertEqual(order.displayState.selectedPatternIndex, try app.document().currentPatternIndex)
+            try app.checkHistory(redo: edit.label)
+        }
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        for edit in history {
+            try app.checkHistory(redo: edit.label)
+            try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+            XCTAssertTrue(try app.document().hasSameContent(as: edit.after), edit.label)
+        }
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
+    }
+
+    func testTrackerNoOpsAndNavigationPreserveRedoAndTwentyLevelBound() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        try app.key(6, "z")
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, 0)
+        app.controls.editModeButton.performClick(nil)
+        try app.key(6, "z", repeatKey: true)
+        try app.key(6, "z", type: .keyUp)
+        try app.key(124)
+        try app.key(18, "1")
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, 0)
+        try app.key(123)
+        for _ in 0..<22 { try app.key(6, "z") }
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, 22)
+        for _ in 0..<20 { try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit) }
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        XCTAssertEqual(try app.document().pattern.rows.prefix(3).map { $0[0].note }, [49, 49, 0])
+
+        try app.key(115)
+        let revision = app.delegate.contentRevisionForTesting
+        try app.key(6, "z")
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 1)
+        try app.key(48)
+        try app.key(51)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        try app.checkHistory(redo: "Enter Note")
+        try app.key(7, "x")
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 1)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
+    }
+
+    func testEditableLoopCommitsAndPlaysLatestPassThenUndoRedoReplaysExactPCM() throws {
+        let queue = DispatchQueue(label: "public.edit.undo.loop")
+        let app = try AppEditHarness(queue: queue)
+        defer { app.close() }
+        // The selected editor sample will be S02. C-4 must still trigger S01.
+        let positive = makePlaybackSample(pcm: Array(repeating: 0.25, count: 8), baseSampleRate: 8363,
+                                          loopStart: 0, loopLength: 8, loopType: 1, sourceBitDepthBits: 16,
+                                          sourceIsSignedPCM: true, sourceIsDeltaEncoded: true)
+        let negative = makePlaybackSample(sampleIndex: 1, pcm: Array(repeating: -0.5, count: 8),
+                                          baseSampleRate: 8363, loopStart: 0, loopLength: 8, loopType: 1,
+                                          sourceBitDepthBits: 16, sourceIsSignedPCM: true, sourceIsDeltaEncoded: true)
+        let fixture = BlankTrackerDocument(
+            title: BlankTrackerDocument.defaultTitle, songLength: 1, currentPosition: 0, restartPosition: 0,
+            currentPatternIndex: 0, tempo: 125, speed: 3, orderTable: [0],
+            selection: TrackerEditorSelection(selectedInstrument: 1, selectedSample: 2),
+            instrumentPalette: [1: PlaybackInstrument(index: 1, samples: [positive, negative],
+                                                       noteSampleMap: makeNoteSampleMap(overrides: [51: 1]))],
+            patterns: [BlankTrackerDocument.makeEmptyPattern(index: 0, rowCount: 8, channels: 1)]
+        )
+        app.delegate.installEditableCopyForTesting(fixture)
+        app.controls.editModeButton.performClick(nil)
+        try app.key(6, "z")
+        try app.key(6, "z")
+        try app.checkHistory(undo: "Enter Note")
+        try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+        XCTAssertTrue(app.engine.state.isPlaying)
+        XCTAssertTrue(app.output.renderForTesting(frameCount: 256).suffix(128).allSatisfy { $0 > 0 })
+        let epoch = app.engine.timingTransportEpoch
+        let revision = app.delegate.contentRevisionForTesting
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        queue.async { entered.signal(); release.wait() }
+        var waiting = true
+        defer { if waiting { release.signal() } }
+        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+        try app.key(115)
+        try app.key(7, "x")
+        try app.key(51)
+        try app.key(50, String(UnicodeScalar(96)))
+        XCTAssertEqual(try app.document().pattern.rows.prefix(3).map { $0[0].note }, [51, 0, 97])
+        XCTAssertEqual(try app.document().pattern.rows[0][0].instrument, 1)
+        XCTAssertEqual(try app.document().selection.selectedSample, 2)
+        try app.key(115)
+        try app.key(7, "x")
+        try app.key(7, "x", repeatKey: true)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 3)
+        XCTAssertEqual(app.engine.timingTransportEpoch, epoch)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit, validate: false)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 3)
+        release.signal()
+        waiting = false
+
+        let deadline = Date(timeIntervalSinceNow: 3)
+        var boundary: UInt64?
+        while Date() < deadline {
+            if case let .published(serial, frame) = app.engine.userLoopRefreshStatusForTesting {
+                XCTAssertEqual(serial, 3)
+                boundary = frame
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        let nextPass = try XCTUnwrap(boundary)
+        XCTAssertEqual(nextPass, 8 * 3 * 960)
+        let stillPlayingOldPass = app.output.renderForTesting(frameCount: 512)
+        XCTAssertTrue(stillPlayingOldPass.allSatisfy { $0 > 0 })
+        var rendered: UInt64 = 768
+        while rendered < nextPass {
+            let count = min(512, Int(nextPass - rendered))
+            _ = app.output.renderForTesting(frameCount: count)
+            rendered += UInt64(count)
+        }
+        let newPass = app.output.renderForTesting(frameCount: 256)
+        XCTAssertTrue(newPass.suffix(128).allSatisfy { $0 < 0 })
+        XCTAssertEqual(app.output.runtimeUserLoopPosition()?.nativeFrame, nextPass + 256)
+        XCTAssertNil(app.output.consumeRuntimeUserLoopFailure())
+        app.engine.advanceOneTick()
+        XCTAssertEqual(app.engine.timingTransportEpoch, epoch)
+        let admitted = try XCTUnwrap(app.engine.song)
+        let cell = try XCTUnwrap(admitted.patternsByIndex[0]?.rows[0].cells[0])
+        XCTAssertEqual(admitted.resolveSample(instrumentIndex: Int(cell.instrument), note: cell.note)?.sampleIndex, 1)
+
+        app.controls.stopButton.performClick(nil)
+        for label in ["Enter Key-Off", "Clear Field", "Enter Note"] {
+            try app.checkHistory(undo: label)
+            try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        }
+        try app.checkHistory(undo: "Enter Note")
+        try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+        XCTAssertTrue(app.output.renderForTesting(frameCount: 256).suffix(128).allSatisfy { $0 > 0 })
+        app.controls.stopButton.performClick(nil)
+        for label in ["Enter Note", "Clear Field", "Enter Key-Off"] {
+            try app.checkHistory(redo: label)
+            try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+        }
+        try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+        XCTAssertTrue(app.output.renderForTesting(frameCount: 256).suffix(128).allSatisfy { $0 < 0 })
+        app.controls.stopButton.performClick(nil)
+
+        let exported = try app.document()
+        let directory = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+            .appendingPathComponent("vtx-edit-undo-export-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("authored-loop.xm")
+        try EditableXMWriter().data(from: exported).write(to: url, options: .atomic)
+        app.delegate.loadModuleForTesting(from: url)
+        XCTAssertNil(app.delegate.editableDocumentForTesting)
+        let reopened = try XCTUnwrap(app.engine.song)
+        XCTAssertEqual(reopened.instrumentsByIndex[1]?.noteSampleMap, exported.instrumentPalette[1]?.noteSampleMap)
+        XCTAssertEqual(reopened.patternsByIndex[0]?.rows.prefix(3).map { $0.cells[0].note }, [51, 0, 97])
+        let plan = RuntimeCMixerAdapterEventPlan.make(song: reopened, sampleRate: 48_000)
+        XCTAssertEqual(plan.events.compactMap { event -> Int? in
+            guard case let .noteTrigger(_, _, mapping) = event.action else { return nil }
+            return mapping.sampleIndex
+        }, [1])
+        let reopenedRevision = app.delegate.contentRevisionForTesting
+        app.controls.editModeButton.performClick(nil)
+        XCTAssertEqual(app.controls.editModeButton.state, .on)
+        try app.key(115)
+        try app.key(6, "z")
+        try app.key(51)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, reopenedRevision)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        try app.send(ApplicationMenuBuilder.Actions.makeEditableCopy)
+        let copy = try app.document()
+        XCTAssertEqual(copy.patterns, exported.patterns)
+        XCTAssertEqual(copy.orderTable.prefix(copy.songLength), exported.orderTable.prefix(exported.songLength))
+        XCTAssertEqual(copy.instrumentPalette[1]?.noteSampleMap, exported.instrumentPalette[1]?.noteSampleMap)
+        XCTAssertEqual(copy.instrumentPalette[1]?.samples.map(\.pcm), exported.instrumentPalette[1]?.samples.map(\.pcm))
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+
+        // Reenter through a document replacement during audition of the original key gesture.
+        app.audition.onPreview = { app.delegate.installEditableCopyForTesting(copy) }
+        try app.key(115)
+        try app.key(6, "z")
+        XCTAssertTrue(app.audition.didReplace)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, reopenedRevision)
+        XCTAssertTrue(try app.document().hasSameContent(as: copy))
+    }
+
+    func testPendingAndOrdinaryPlayRefuseEditsAndCancelledReplacementKeepsHistory() async throws {
+        let queue = DispatchQueue(label: "public.edit.undo.pending")
+        let app = try AppEditHarness(queue: queue)
+        defer { app.close() }
+        app.controls.editModeButton.performClick(nil)
+        try app.key(6, "z")
+        try app.send(ApplicationMenuBuilder.Actions.showSongOrderEditor)
+        let revision = app.delegate.contentRevisionForTesting
+        let resume = DispatchSemaphore(value: 0)
+        queue.async { resume.wait() }
+        var waiting = true
+        defer { if waiting { resume.signal() } }
+        app.controls.playButton.performClick(nil)
+        XCTAssertTrue(app.engine.isPreparingPlayback)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        try app.key(7, "x")
+        try app.send(ApplicationMenuBuilder.Actions.clearCurrentPattern, validate: false)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        resume.signal()
+        waiting = false
+        let deadline = Date(timeIntervalSinceNow: 3)
+        while !app.engine.state.isPlaying, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(app.engine.state.isPlaying)
+        try app.key(7, "x")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit, validate: false)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        app.controls.stopButton.performClick(nil)
+
+        let original = try app.document()
+        try app.send(ApplicationMenuBuilder.Actions.newTrackerDocument)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit, validate: false)
+        try await app.dismissSheet("Cancel")
+        XCTAssertEqual(try app.document(), original)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        try app.checkHistory(undo: "Enter Note")
+
+        let missing = URL(fileURLWithPath: "/private/tmp/vtx-undo-missing-\(UUID().uuidString).xm")
+        app.delegate.loadModuleForTesting(from: missing)
+        try await app.dismissSheet("OK")
+        XCTAssertEqual(try app.document(), original)
+        try app.checkHistory(undo: "Enter Note")
+
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        app.delegate.loadModuleForTesting(from: repository.appendingPathComponent("tests/fixtures/minimal.mod"))
+        XCTAssertNil(app.delegate.editableDocumentForTesting)
+        app.controls.editModeButton.performClick(nil)
+        XCTAssertEqual(app.controls.editModeButton.state, .on)
+        try app.key(6, "z")
+        try app.key(51)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.makeEditableCopy))
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        try app.send(ApplicationMenuBuilder.Actions.newTrackerDocument)
+        XCTAssertEqual(try app.document(), .makeDefault())
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
+    }
+}
+
+@MainActor
+private final class AppEditHarness {
+    let window: TrackerWindowController
+    let delegate: AppDelegate
+    let engine: PlaybackEngine
+    let output: RuntimeCMixerAudioEngine
+    let audition = AppEditAuditionSink()
+    var controls: ControlPanelView { window.controlPanelView }
+    var text: PatternTextView { window.trackerEditorView.metadataTextView }
+    private let previousMenu: NSMenu?
+
+    init(queue: DispatchQueue = DispatchQueue(label: "public.edit.undo")) throws {
+        let app = NSApplication.shared
+        previousMenu = app.mainMenu
+        output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, startsOutputHostOnDemand: false)
+        engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false,
+            runtimeAdapterPlanPrewarmScheduler: DispatchQueueRuntimeAdapterPlanPrewarmScheduler(workerQueue: queue))
+        delegate = AppDelegate(playbackEngine: engine, playbackTimingRecorder: PlaybackTimingTraceRecorder(isEnabled: false),
+                               auditionSink: audition)
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        window = try XCTUnwrap(delegate.trackerWindowForTesting)
+    }
+
+    func close() {
+        engine.stop()
+        engine.load(song: nil)
+        delegate.songOrderEditorForTesting?.close()
+        window.close()
+        NSApp.mainMenu = previousMenu
+    }
+
+    func document() throws -> BlankTrackerDocument { try XCTUnwrap(delegate.editableDocumentForTesting) }
+
+    func key(_ code: UInt16, _ characters: String = "", repeatKey: Bool = false, type: NSEvent.EventType = .keyDown) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.window?.windowNumber ?? 0, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: repeatKey, keyCode: code))
+        if type == .keyDown { text.keyDown(with: event) } else { text.keyUp(with: event) }
+    }
+
+    func views(in root: NSView?) -> [NSView] {
+        guard let root else { return [] }
+        return [root] + root.subviews.flatMap { views(in: $0) }
+    }
+
+    func dismissSheet(_ title: String) async throws {
+        let sheet = try XCTUnwrap(window.window?.attachedSheet)
+        let button = try XCTUnwrap(views(in: sheet.contentView).compactMap { $0 as? NSButton }
+            .first { $0.title == title })
+        button.performClick(nil)
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while window.window?.attachedSheet === sheet, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertNil(window.window?.attachedSheet)
+    }
+
+    func orderButton(_ selector: String, titled title: String? = nil) throws -> NSButton {
+        let controller = try XCTUnwrap(delegate.songOrderEditorForTesting)
+        return try XCTUnwrap(views(in: controller.window?.contentView).compactMap { $0 as? NSButton }
+            .first { button in
+                button.action == NSSelectorFromString(selector) || (title != nil && button.title == title)
+            })
+    }
+
+    func clickPattern(_ index: Int, count: Int) throws {
+        let controller = try XCTUnwrap(delegate.songOrderEditorForTesting)
+        let identifier = SongOrderEditorViewIdentifier.patternCellPrefix + String(format: "%03d", index)
+        let cell = try XCTUnwrap(views(in: controller.window?.contentView)
+            .first { $0.identifier?.rawValue == identifier } as? SongOrderEditorPatternCellView)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: cell.window?.windowNumber ?? 0,
+            context: nil, eventNumber: 1, clickCount: count, pressure: 1))
+        cell.mouseDown(with: event)
+    }
+
+    private func item(_ action: Selector) throws -> NSMenuItem {
+        let items = NSApp.mainMenu?.items.flatMap { $0.submenu?.items ?? [] } ?? []
+        return try XCTUnwrap(items.first { $0.action == action })
+    }
+
+    func enabled(_ action: Selector) throws -> Bool {
+        let item = try item(action)
+        item.menu?.update()
+        XCTAssertEqual(item.isEnabled, delegate.validateMenuItem(item))
+        return item.isEnabled
+    }
+
+    func send(_ action: Selector, validate: Bool = true) throws {
+        let item = try item(action)
+        if validate { XCTAssertTrue(try enabled(action), NSStringFromSelector(action)) }
+        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+    }
+
+    func checkHistory(undo: String? = nil, redo: String? = nil) throws {
+        if let undo {
+            let action = ApplicationMenuBuilder.Actions.undoDocumentEdit
+            XCTAssertTrue(try enabled(action))
+            XCTAssertEqual(try item(action).title, "Undo \(undo)")
+        }
+        if let redo {
+            let action = ApplicationMenuBuilder.Actions.redoDocumentEdit
+            XCTAssertTrue(try enabled(action))
+            XCTAssertEqual(try item(action).title, "Redo \(redo)")
+        }
+    }
+}
+
+private final class AppEditAuditionSink: EditorNoteAuditionPreviewSink {
+    var onPreview: (() -> Void)?
+    private(set) var didReplace = false
+
+    func preview(_ event: EditorNoteAuditionPreviewEvent) -> Bool {
+        guard let onPreview else { return false }
+        self.onPreview = nil
+        onPreview()
+        didReplace = true
+        return true
+    }
+
+    func cancelPreview() {}
+}
+#endif

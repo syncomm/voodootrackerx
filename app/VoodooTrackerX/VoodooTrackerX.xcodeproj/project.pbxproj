@@ -226,6 +226,10 @@
 		K0000000000000000000003C /* PlaybackSongAdapter+Traversal.swift in Sources */ = {isa = PBXBuildFile; fileRef = K0000000000000000000002C /* PlaybackSongAdapter+Traversal.swift */; };
 		K0000000000000000000003D /* PlaybackSongAdapter+VolumeColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = K0000000000000000000002D /* PlaybackSongAdapter+VolumeColumn.swift */; };
 		K0000000000000000000003E /* PlaybackSongAdapter+VolumeEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = K0000000000000000000002E /* PlaybackSongAdapter+VolumeEffects.swift */; };
+		A100000000000000000000A1 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000021 /* AppDelegate.swift */; };
+		A100000000000000000000A2 /* TrackerWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000002E /* TrackerWindowController.swift */; };
+		A100000000000000000000A3 /* LogoPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000002D /* LogoPanelView.swift */; };
+		A100000000000000000000A4 /* AppDocumentEditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A5 /* AppDocumentEditTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -369,6 +373,7 @@
 		516D00000000000000000103 /* PlaybackSongPendingRowPitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSongPendingRowPitch.swift; sourceTree = "<group>"; };
 		516C00000000000000000103 /* PlaybackSongLoopContinuation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSongLoopContinuation.swift; sourceTree = "<group>"; };
 		516B00000000000000000103 /* RuntimeLoopNativeDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeLoopNativeDelivery.swift; sourceTree = "<group>"; };
+		A100000000000000000000A5 /* AppDocumentEditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDocumentEditTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -544,6 +549,7 @@
 				516090000000000000000103 /* RuntimeLoopNativeEarlyCutoverTests.swift */,
 				516800000000000000000103 /* RenderCoreNativeLoopIntegrationTests.swift */,
 				T00000000000000000000009 /* TrackerViewportTests.swift */,
+				A100000000000000000000A5 /* AppDocumentEditTests.swift */,
 				A00000000000000000000022 /* VoodooTrackerXTests.swift */,
 			);
 		};
@@ -900,6 +906,10 @@
 				516090000000000000000101 /* RuntimeLoopNativeEarlyCutoverTests.swift in Sources */,
 				516800000000000000000101 /* RenderCoreNativeLoopIntegrationTests.swift in Sources */,
 				T00000000000000000000109 /* TrackerViewportTests.swift in Sources */,
+				A100000000000000000000A1 /* AppDelegate.swift in Sources */,
+				A100000000000000000000A2 /* TrackerWindowController.swift in Sources */,
+				A100000000000000000000A3 /* LogoPanelView.swift in Sources */,
+				A100000000000000000000A4 /* AppDocumentEditTests.swift in Sources */,
 				A00000000000000000000012 /* VoodooTrackerXTests.swift in Sources */,
 				CAFE00000000000000000107 /* module_types.c in Sources */,
 				CAFE00000000000000000108 /* xm_header.c in Sources */,

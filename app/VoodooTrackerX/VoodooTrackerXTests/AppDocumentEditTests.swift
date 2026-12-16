@@ -261,6 +261,10 @@ final class AppDocumentEditTests: XCTestCase {
         let queue = DispatchQueue(label: "public.edit.undo.pending")
         let app = try AppEditHarness(queue: queue)
         defer { app.close() }
+        var fixture = BlankTrackerDocument.makeDefault()
+        fixture.pattern = BlankTrackerDocument.makeEmptyPattern(index: 0, rowCount: 4, channels: 1)
+        XCTAssertTrue(fixture.generateSineInSelectedEmptySample())
+        app.delegate.installEditableCopyForTesting(fixture)
         app.controls.editModeButton.performClick(nil)
         try app.key(6, "z")
         try app.send(ApplicationMenuBuilder.Actions.showSongOrderEditor)
@@ -272,15 +276,23 @@ final class AppDocumentEditTests: XCTestCase {
         app.controls.playButton.performClick(nil)
         XCTAssertTrue(app.engine.isPreparingPlayback)
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        let pendingCursor = app.delegate.trackerCursorForTesting
         try app.key(7, "x")
         try app.send(ApplicationMenuBuilder.Actions.clearCurrentPattern, validate: false)
         XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, pendingCursor)
+
+        let ready = expectation(description: "The ordinary Play request finishes preparing")
+        let refreshControls = app.engine.playbackPreparationDidChange
+        app.engine.playbackPreparationDidChange = { [weak engine = app.engine] in
+            refreshControls?()
+            guard let engine, !engine.isPreparingPlayback else { return }
+            engine.playbackPreparationDidChange = refreshControls
+            ready.fulfill()
+        }
         resume.signal()
         waiting = false
-        let deadline = Date(timeIntervalSinceNow: 3)
-        while !app.engine.state.isPlaying, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await fulfillment(of: [ready], timeout: 5)
         XCTAssertTrue(app.engine.state.isPlaying)
         try app.key(7, "x")
         try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit, validate: false)

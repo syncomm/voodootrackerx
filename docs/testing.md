@@ -250,7 +250,9 @@ Use a local, known-good XM file. Do not commit copyrighted module files.
 - Launch the app.
 - Load the XM file.
 - Press Play and confirm audio plays while the tracker follows rows.
-- Confirm modules with `Fxx` speed/tempo commands visibly change playback pace.
+- Confirm the readouts follow the `Fxx` command rows and return to the original
+  Speed/BPM on Stop. In a stopped editable song, change both values, then
+  Undo/Redo and confirm that Song Time follows the authored values.
   Use `tests/reference-xm/generated/fxx-timing.xm` for the focused case; its
   command rows use the new timing immediately. Run `swift test --filter
   FxxTimingTests` for exact row/tick/frame and bounded/windowed regression

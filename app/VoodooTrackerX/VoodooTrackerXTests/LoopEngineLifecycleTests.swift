@@ -59,6 +59,7 @@ final class LoopEngineLifecycleTests: XCTestCase {
             XCTAssertEqual(engine.currentPublishedFollowPosition?.sampleTimeStatus, "capture_unavailable")
             XCTAssertEqual(engine.state.mode, pauses ? .paused : .stopped)
             if pauses {
+                XCTAssertEqual(engine.observedPlaybackTiming, .init(speed: 3, bpm: 125))
                 // Capture failed: resume from the tagged last-known row, without
                 // reinterpreting that coordinate as a fresh quiescent audio head.
                 XCTAssertEqual(engine.state.context?.songPosition, follow.position.orderIndex)
@@ -69,6 +70,9 @@ final class LoopEngineLifecycleTests: XCTestCase {
                 engine.togglePlayPause(from: nil)
                 XCTAssertTrue(engine.state.isPlaying)
                 XCTAssertEqual(engine.currentPosition, follow.position)
+                XCTAssertNil(engine.observedPlaybackTiming, "Resume must wait for its own coherent head")
+            } else {
+                XCTAssertNil(engine.observedPlaybackTiming)
             }
         }
     }
@@ -104,17 +108,21 @@ final class LoopEngineLifecycleTests: XCTestCase {
         output.playbackHeads = [.init(runtimeFrame: 4_000, follow: first,
             timing: .init(speed: 5, bpm: 150), actualTickCount: 10),
             .init(runtimeFrame: 4_500, follow: sameRowNextTick,
-                timing: .init(speed: 5, bpm: 150), actualTickCount: 10),
+                timing: .init(speed: 4, bpm: 150), actualTickCount: 8),
             .init(runtimeFrame: 4_600, follow: sameRowSameTick,
-                timing: .init(speed: 5, bpm: 150), actualTickCount: 10), nil, laterHead]
+                timing: .init(speed: 4, bpm: 150), actualTickCount: 8), nil, laterHead]
         var shown = [PlaybackPosition]()
+        var timings = [PlaybackTiming?]()
         engine.positionDidChange = { shown.append($0) }
+        engine.playbackTimingDidChange = { [weak engine] in timings.append(engine?.observedPlaybackTiming) }
+        XCTAssertNil(engine.observedPlaybackTiming)
         engine.advanceOneTick()
         XCTAssertEqual(output.playbackHeadReadCount, 1)
         XCTAssertEqual(output.followReadCount, followReads)
         XCTAssertEqual(engine.currentPosition, first.position)
         XCTAssertEqual(engine.currentPublishedFollowPosition, first)
         XCTAssertEqual(engine.timing, .init(speed: 5, bpm: 150))
+        XCTAssertEqual(timings, [.init(speed: 5, bpm: 150)])
 
         // A row-only observer must not redraw the tracker for elapsed ticks in
         // that row. The same coherent native head still owns exact follow/trace.
@@ -124,10 +132,13 @@ final class LoopEngineLifecycleTests: XCTestCase {
         XCTAssertEqual(engine.currentPublishedFollowPosition?.tickInRow, 5)
         XCTAssertEqual(output.recordedFollowEvents.last?.position, sameRowNextTick)
         XCTAssertEqual(shown, [first.position], "Same-row tick changes are not new row notifications")
+        XCTAssertEqual(timings, [.init(speed: 5, bpm: 150), .init(speed: 4, bpm: 150)])
         engine.advanceOneTick()
         XCTAssertEqual(engine.currentPublishedFollowPosition, sameRowSameTick)
         XCTAssertEqual(output.recordedFollowEvents.last?.position, sameRowSameTick)
         XCTAssertEqual(shown, [first.position])
+        XCTAssertEqual(timings.count, 2)
+        XCTAssertEqual(engine.observedPlaybackTiming, .init(speed: 4, bpm: 150))
 
         engine.advanceOneTick() // An unavailable packet holds the last coherent head.
         XCTAssertEqual(engine.currentPosition, first.position)
@@ -151,6 +162,7 @@ final class LoopEngineLifecycleTests: XCTestCase {
         output.captureOverride = .captured(laterHead)
         engine.stop()
         XCTAssertEqual(stopped, later.position)
+        XCTAssertNil(timings.last!)
         XCTAssertEqual(engine.currentPublishedFollowPosition, later)
         let beforeForcedPlay = shown.count
         output.hasRuntimePlaybackHead = false
@@ -159,6 +171,34 @@ final class LoopEngineLifecycleTests: XCTestCase {
         XCTAssertEqual(engine.currentPosition, later.position)
         XCTAssertGreaterThan(shown.count, beforeForcedPlay, "Explicit startup keeps notifyDuplicatePositions:true")
         XCTAssertEqual(shown.last, later.position)
+        XCTAssertNil(engine.observedPlaybackTiming)
+    }
+
+    @MainActor
+    func testTimingPublicationRejectsAHeadSupersededByFollowObservers() {
+        for replace in [false, true] {
+            let output = TestRuntimeFollowAudioOutput()
+            let engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false)
+            engine.load(song: song())
+            engine.play(from: nil)
+            output.hasRuntimePlaybackHead = true
+            output.captureOverride = .notRendered
+            let position = PlaybackPosition(orderIndex: 0, patternIndex: 0, rowIndex: 1)
+            output.playbackHeads = [.init(runtimeFrame: 500, follow: .init(position: position,
+                tickInRow: 0, source: .cMixerSampleTime, sampleTimeFrame: 500, sampleTimeStatus: "in_range",
+                syntheticRow: 1), timing: .init(speed: 1, bpm: 150), actualTickCount: 1)]
+            var timings = [PlaybackTiming?]()
+            engine.playbackTimingDidChange = { [weak engine] in timings.append(engine?.observedPlaybackTiming) }
+            let replacement = song(bpm: 100)
+            engine.positionDidChange = { [weak engine] _ in
+                if replace { engine?.load(song: replacement) } else { engine?.stop() }
+            }
+            engine.advanceOneTick()
+            XCTAssertEqual(timings, [nil])
+            XCTAssertNil(engine.observedPlaybackTiming)
+            XCTAssertEqual(engine.state.mode, .stopped)
+            if replace { XCTAssertEqual(engine.song, replacement) }
+        }
     }
 
     @MainActor

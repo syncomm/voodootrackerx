@@ -51,6 +51,15 @@ final class AppDocumentEditTests: XCTestCase {
         XCTAssertEqual(order.displayState.orderRows[0].patternIndex, 1)
         try record("Insert Order") { try app.orderButton("insertOrderAfterSelected:").performClick(nil) }
         try record("Duplicate Order") { try app.orderButton("duplicateSelectedOrder:").performClick(nil) }
+        try app.send(ApplicationMenuBuilder.Actions.showSampleEditor)
+        let sampleWindow = try XCTUnwrap(NSApp.windows.first { $0.isVisible && $0.windowController is SampleEditorWindowController })
+        defer { sampleWindow.close() }
+        let sine = try XCTUnwrap(app.views(in: sampleWindow.contentView).compactMap { $0 as? NSButton }
+            .first { $0.action == NSSelectorFromString("generateSine:") })
+        try record("Generate Sine Sample") { sine.performClick(nil) }
+        sampleWindow.orderOut(nil)
+        try record("Change Speed") { try app.commitTiming(app.controls.speedField, "31") }
+        try record("Change BPM") { try app.commitTiming(app.controls.tempoField, "255") }
         XCTAssertEqual(order.displayState.orderRows.map(\.patternIndex), [1, 1, 1])
         try record("Assign Pattern") { try app.orderButton("stepSelectedOrderPatternUp:").performClick(nil) }
         XCTAssertEqual(order.displayState.orderRows.map(\.patternIndex), [1, 1, 2])
@@ -114,6 +123,204 @@ final class AppDocumentEditTests: XCTestCase {
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
     }
 
+    func testStoppedTimingFieldsCommitOnlyDeliberateValidEdits() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let speed = app.controls.speedField, bpm = app.controls.tempoField
+        app.checkTiming(6, 125, editable: true)
+        let editor = try app.editTiming(speed, "1")
+        app.controls.editModeButton.performClick(nil)
+        XCTAssertEqual(editor.string, "1", "A panel refresh must preserve the in-progress field editor")
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, 0)
+        try app.endTiming(editor)
+        try app.commitTiming(bpm, "32")
+        app.checkTiming(1, 32, editable: true)
+        XCTAssertEqual(try app.document().initialTiming, .init(speed: 1, bpm: 32))
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, 2)
+        try app.checkHistory(undo: "Change BPM")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        app.checkTiming(1, 125, editable: true)
+        let revision = app.delegate.contentRevisionForTesting
+        for invalid in ["", "0", "32", "2.5", "z"] {
+            try app.commitTiming(speed, invalid)
+            app.checkTiming(1, 125, editable: true)
+        }
+        for invalid in ["31", "256", "125"] {
+            try app.commitTiming(bpm, invalid)
+            app.checkTiming(1, 125, editable: true)
+        }
+        try app.endTiming(app.editTiming(speed, "6"), cancel: true)
+        app.checkTiming(1, 125, editable: true)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertEqual(try app.document().pattern, BlankTrackerDocument.makeDefault().pattern)
+        try app.checkHistory(undo: "Change Speed", redo: "Change BPM")
+        try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+        app.checkTiming(1, 32, editable: true)
+        _ = try app.editTiming(speed, "8")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertNil(speed.currentEditor())
+        app.checkTiming(1, 125, editable: true)
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        app.checkTiming(6, 125, editable: true)
+
+        var wide = BlankTrackerDocument.makeDefault()
+        XCTAssertTrue(wide.changeInitialTiming(.init(speed: 65_535, bpm: 256)))
+        _ = try app.editTiming(speed, "7")
+        app.delegate.installEditableCopyForTesting(wide)
+        app.checkTiming(65_535, 256, editable: true)
+        XCTAssertNil(speed.currentEditor())
+        XCTAssertEqual(try app.document(), wide)
+        try app.commitTiming(bpm, "150")
+        app.checkTiming(65_535, 150, editable: true)
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(try app.document(), wide)
+        app.checkTiming(65_535, 256, editable: true)
+    }
+
+    func testTimingFieldsFollowRenderedFxxAndHeldRowsInLinearAndAmiga() async throws {
+        func row(_ note: UInt8, _ effects: [(UInt8, UInt8)]) -> [XMPatternEventCell] {
+            effects.enumerated().map { index, effect in
+                .init(note: index == 0 ? note : 0, instrument: index == 0 ? 1 : 0,
+                      volumeColumn: 0, effectType: effect.0, effectParam: effect.1)
+            }
+        }
+        let positive = makePlaybackSample(pcm: Array(repeating: 0.25, count: 8), baseSampleRate: 8363,
+            loopStart: 0, loopLength: 8, loopType: 1, sourceBitDepthBits: 16,
+            sourceIsSignedPCM: true, sourceIsDeltaEncoded: true)
+        let negative = makePlaybackSample(sampleIndex: 1, pcm: Array(repeating: -0.5, count: 8), baseSampleRate: 8363,
+            loopStart: 0, loopLength: 8, loopType: 1, sourceBitDepthBits: 16,
+            sourceIsSignedPCM: true, sourceIsDeltaEncoded: true)
+        let fixture = BlankTrackerDocument(title: "VTX timing", songLength: 2, currentPosition: 0, restartPosition: 0,
+            currentPatternIndex: 0, tempo: 125, speed: 6, orderTable: [0, 0], selection: .default,
+            instrumentPalette: [1: .init(index: 1, samples: [positive, negative], noteSampleMap: makeNoteSampleMap(overrides: [51: 1]))],
+            patterns: [.init(index: 0, rowCount: 6, channels: 4, rows: [
+                row(49, [(15, 3)]), row(51, [(15, 150)]), row(49, [(15, 32), (15, 0), (14, 0xE1)]),
+                row(51, [(15, 5), (15, 100), (15, 2), (15, 150)]),
+                row(49, [(15, 150), (15, 2), (15, 100), (15, 5)]), row(51, [(15, 0)])
+            ].map { $0 + Array(repeating: .empty, count: 4 - $0.count) })])
+        for rate in [44_100.0, 48_000.0] {
+            let app = try AppEditHarness(sampleRate: rate)
+            defer { app.close() }
+            let amiga = rate == 44_100
+            if amiga {
+                var xm = try EditableXMWriter().data(from: fixture)
+                xm[74] = 0 // Standard XM flags, clearing Linear while keeping the same authored cells and samples.
+                app.delegate.loadModuleForTesting(from: try writeTimingFixture(xm))
+                XCTAssertEqual(app.engine.song?.usesLinearFrequencyTable, false)
+            } else {
+                app.delegate.installEditableCopyForTesting(fixture)
+            }
+            let revision = app.delegate.contentRevisionForTesting
+            app.checkTiming(6, 125, editable: !amiga)
+            app.controls.playButton.performClick(nil)
+            try await app.waitUntil { app.engine.state.isPlaying }
+            app.checkTiming(6, 125, editable: false)
+            // Independent cumulative frame boundaries from ticks × 2.5 × rate / BPM.
+            let frames = amiga ? [0, 2646, 4851, 25523, 26993, 32505, 38018] : [0, 2880, 5280, 27780, 29380, 35380, 41380]
+            let expected = [(3, 125, 3), (3, 150, 3), (3, 32, 6), (2, 150, 2), (5, 100, 5), (5, 100, 5), (3, 100, 3)]
+            var rendered = 0
+            for (index, frame) in frames.enumerated() {
+                let (speed, bpm, ticks) = expected[index]
+                rendered += app.renderThrough(frame + 512, from: rendered)
+                let head = try XCTUnwrap(app.output.runtimePlaybackHead())
+                XCTAssertEqual(head.runtimeFrame, UInt64(frame + 512))
+                XCTAssertEqual(head.follow.position, .init(orderIndex: index / 6, patternIndex: 0, rowIndex: index % 6))
+                XCTAssertEqual(head.timing, .init(speed: speed, bpm: bpm))
+                XCTAssertEqual(head.actualTickCount, ticks)
+                app.engine.advanceOneTick()
+                app.checkTiming(speed, bpm, editable: false)
+                let pcm = app.output.renderForTesting(frameCount: 32)
+                XCTAssertTrue(pcm.allSatisfy { index.isMultiple(of: 2) ? $0 > 0 : $0 < 0 },
+                              "\(rate) Hz, visit \(index), PCM range \(pcm.min() ?? 0)...\(pcm.max() ?? 0)")
+                rendered += 32
+            }
+            let songEnd = amiga ? 76_697 : 83_480
+            let tail = RuntimeCMixerSongEndTailPolicy.resolve(environment: [:]).tailFrames(sampleRate: rate)
+            _ = app.renderThrough(songEnd + tail + 512, from: rendered)
+            app.engine.advanceOneTick()
+            if app.engine.state.isPlaying { app.engine.finishRuntimeCMixerSongEndTailForTesting() }
+            XCTAssertEqual(app.engine.state.mode, .stopped)
+            app.checkTiming(6, 125, editable: !amiga)
+            XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+            XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+
+            app.controls.playButton.performClick(nil)
+            try await app.waitUntil { app.engine.state.isPlaying }
+            _ = app.output.renderForTesting(frameCount: 512)
+            let replay = try XCTUnwrap(app.output.runtimePlaybackHead())
+            // Loaded normal Play keeps the stopped cursor row. Editable Play starts the selected order at row zero.
+            XCTAssertEqual(replay.follow.position, .init(orderIndex: 1, patternIndex: 0, rowIndex: amiga ? 5 : 0))
+            XCTAssertEqual(replay.timing, .init(speed: amiga ? 6 : 3, bpm: 125))
+            app.engine.advanceOneTick()
+            app.checkTiming(amiga ? 6 : 3, 125, editable: false)
+            app.controls.stopButton.performClick(nil)
+            app.checkTiming(6, 125, editable: !amiga)
+
+            if !amiga {
+                try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+                _ = app.renderThrough(41_381, from: 0)
+                let head = try XCTUnwrap(app.output.runtimePlaybackHead())
+                XCTAssertEqual(head.follow.position.rowIndex, 0)
+                app.engine.advanceOneTick()
+                app.checkTiming(3, 100, editable: false)
+                app.controls.stopButton.performClick(nil)
+                app.checkTiming(6, 125, editable: true)
+            }
+        }
+    }
+
+    func testTimingEditUndoRedoReplansPlaybackAndSongTimeAndRoundTripsXM() async throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        func playCheckingRowOne(at frame: Int, speed: Int, bpm: Int) async throws {
+            app.controls.playButton.performClick(nil)
+            try await app.waitUntil { app.engine.state.isPlaying }
+            _ = app.renderThrough(frame - 1, from: 0)
+            XCTAssertEqual(app.output.runtimePlaybackHead()?.follow.position.rowIndex, 0)
+            _ = app.output.renderForTesting(frameCount: 1)
+            app.engine.advanceOneTick()
+            XCTAssertEqual(app.output.runtimePlaybackHead()?.follow.position.rowIndex, 1)
+            app.checkTiming(speed, bpm, editable: false)
+            app.controls.stopButton.performClick(nil)
+        }
+        try await app.waitUntil { app.controls.songTimeField.stringValue == "00:08" }
+        try await playCheckingRowOne(at: 5760, speed: 6, bpm: 125)
+        try app.commitTiming(app.controls.speedField, "3")
+        try app.commitTiming(app.controls.tempoField, "150")
+        try await app.waitUntil { app.controls.songTimeField.stringValue == "00:03" }
+        try await playCheckingRowOne(at: 2400, speed: 3, bpm: 150)
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        try await app.waitUntil { app.controls.songTimeField.stringValue == "00:04" }
+        try await playCheckingRowOne(at: 2880, speed: 3, bpm: 125)
+        try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+        try await app.waitUntil { app.controls.songTimeField.stringValue == "00:03" }
+        try await playCheckingRowOne(at: 2400, speed: 3, bpm: 150)
+
+        app.engine.play(from: nil) // Admit the reusable full plan through the existing engine entry.
+        let builds = app.output.sampleTimePositionResolverBuildCountForTesting
+        XCTAssertGreaterThan(builds, 0)
+        app.engine.stop()
+        try app.commitTiming(app.controls.speedField, "3")
+        try await playCheckingRowOne(at: 2400, speed: 3, bpm: 150)
+        XCTAssertEqual(app.output.sampleTimePositionResolverBuildCountForTesting, builds)
+
+        let url = try writeTimingFixture(EditableXMWriter().data(from: app.document()))
+        app.delegate.loadModuleForTesting(from: url)
+        XCTAssertNil(app.delegate.editableDocumentForTesting)
+        XCTAssertEqual(app.engine.song?.initialTiming, .init(speed: 3, bpm: 150))
+        app.checkTiming(3, 150, editable: false)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+    }
+
+    private func writeTimingFixture(_ data: Data) throws -> URL {
+        let directory = URL(fileURLWithPath: "/private/tmp/vtx-b12-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("timing.xm")
+        try data.write(to: file, options: .atomic)
+        return file
+    }
+
     func testEditableLoopCommitsAndPlaysLatestPassThenUndoRedoReplaysExactPCM() throws {
         let queue = DispatchQueue(label: "public.edit.undo.loop")
         let app = try AppEditHarness(queue: queue)
@@ -140,6 +347,7 @@ final class AppDocumentEditTests: XCTestCase {
         try app.checkHistory(undo: "Enter Note")
         try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
         XCTAssertTrue(app.engine.state.isPlaying)
+        app.checkTiming(3, 125, editable: false)
         XCTAssertTrue(app.output.renderForTesting(frameCount: 256).suffix(128).allSatisfy { $0 > 0 })
         let epoch = app.engine.timingTransportEpoch
         let revision = app.delegate.contentRevisionForTesting
@@ -273,6 +481,13 @@ final class AppDocumentEditTests: XCTestCase {
         queue.async { resume.wait() }
         var waiting = true
         defer { if waiting { resume.signal() } }
+        _ = try app.editTiming(app.controls.speedField, "31")
+        app.controls.playButton.performClick(nil)
+        XCTAssertTrue(app.engine.isPreparingPlayback)
+        app.checkTiming(6, 125, editable: false)
+        XCTAssertNil(app.controls.speedField.currentEditor())
+        app.controls.stopButton.performClick(nil)
+        app.checkTiming(6, 125, editable: true)
         app.controls.playButton.performClick(nil)
         XCTAssertTrue(app.engine.isPreparingPlayback)
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
@@ -294,13 +509,17 @@ final class AppDocumentEditTests: XCTestCase {
         waiting = false
         await fulfillment(of: [ready], timeout: 5)
         XCTAssertTrue(app.engine.state.isPlaying)
+        app.checkTiming(6, 125, editable: false)
         try app.key(7, "x")
         try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit, validate: false)
         XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
         app.controls.stopButton.performClick(nil)
+        app.checkTiming(6, 125, editable: true)
 
         let original = try app.document()
+        _ = try app.editTiming(app.controls.tempoField, "150")
         try app.send(ApplicationMenuBuilder.Actions.newTrackerDocument)
+        app.checkTiming(6, 125, editable: false)
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
         try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit, validate: false)
         try await app.dismissSheet("Cancel")
@@ -311,12 +530,15 @@ final class AppDocumentEditTests: XCTestCase {
         let missing = URL(fileURLWithPath: "/private/tmp/vtx-undo-missing-\(UUID().uuidString).xm")
         app.delegate.loadModuleForTesting(from: missing)
         try await app.dismissSheet("OK")
+        try await app.waitUntil { app.controls.speedField.isEditable }
         XCTAssertEqual(try app.document(), original)
         try app.checkHistory(undo: "Enter Note")
 
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        _ = try app.editTiming(app.controls.speedField, "1")
         app.delegate.loadModuleForTesting(from: repository.appendingPathComponent("tests/fixtures/minimal.mod"))
+        app.checkTiming(6, 125, editable: false)
         XCTAssertNil(app.delegate.editableDocumentForTesting)
         app.controls.editModeButton.performClick(nil)
         XCTAssertEqual(app.controls.editModeButton.state, .on)
@@ -342,10 +564,10 @@ private final class AppEditHarness {
     var text: PatternTextView { window.trackerEditorView.metadataTextView }
     private let previousMenu: NSMenu?
 
-    init(queue: DispatchQueue = DispatchQueue(label: "public.edit.undo")) throws {
+    init(queue: DispatchQueue = DispatchQueue(label: "public.edit.undo"), sampleRate: Double = 48_000) throws {
         let app = NSApplication.shared
         previousMenu = app.mainMenu
-        output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, startsOutputHostOnDemand: false)
+        output = RuntimeCMixerAudioEngine(sampleRate: sampleRate, channelCount: 1, startsOutputHostOnDemand: false)
         engine = PlaybackEngine(audioEngine: output, startsRealtimeTimer: false,
             runtimeAdapterPlanPrewarmScheduler: DispatchQueueRuntimeAdapterPlanPrewarmScheduler(workerQueue: queue))
         delegate = AppDelegate(playbackEngine: engine, playbackTimingRecorder: PlaybackTimingTraceRecorder(isEnabled: false),
@@ -363,6 +585,50 @@ private final class AppEditHarness {
     }
 
     func document() throws -> BlankTrackerDocument { try XCTUnwrap(delegate.editableDocumentForTesting) }
+
+    func checkTiming(_ speed: Int, _ bpm: Int, editable: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(controls.speedField.stringValue, String(format: "%02ld", speed), file: file, line: line)
+        XCTAssertEqual(controls.tempoField.stringValue, String(bpm), file: file, line: line)
+        XCTAssertEqual(controls.speedField.isEditable, editable, file: file, line: line)
+        XCTAssertEqual(controls.tempoField.isEditable, editable, file: file, line: line)
+    }
+
+    func editTiming(_ field: NSTextField, _ value: String, line: UInt = #line) throws -> NSTextView {
+        window.window?.makeKeyAndOrderFront(nil)
+        field.selectText(nil)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView, "Editable field for \(value)", line: line)
+        editor.insertText(value, replacementRange: editor.selectedRange())
+        return editor
+    }
+
+    func endTiming(_ editor: NSTextView, cancel: Bool = false) throws {
+        let key = cancel ? "\u{1b}" : "\r"
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.window?.windowNumber ?? 0, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: cancel ? 53 : 36))
+        editor.keyDown(with: event)
+    }
+
+    func commitTiming(_ field: NSTextField, _ value: String) throws {
+        try endTiming(editTiming(field, value))
+    }
+
+    func waitUntil(_ predicate: () -> Bool) async throws {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while !predicate(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(predicate())
+    }
+
+    @discardableResult
+    func renderThrough(_ target: Int, from start: Int) -> Int {
+        var frame = start
+        while frame < target {
+            let count = min(1024, target - frame)
+            _ = output.renderForTesting(frameCount: count)
+            frame += count
+        }
+        return frame - start
+    }
 
     func key(_ code: UInt16, _ characters: String = "", repeatKey: Bool = false, type: NSEvent.EventType = .keyDown) throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],

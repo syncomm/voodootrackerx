@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 @main
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSTextFieldDelegate {
     private static var retainedDelegate: AppDelegate?
     private var windowController: TrackerWindowController?
     private var songOrderEditorWindowController: SongOrderEditorWindowController?
@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var editableContentRevision: UInt64 = 0
     private var preparedEditablePlaybackIdentity: UUID?
     private var preparedEditablePlaybackRevision: UInt64?
+    private var timingEdit: (field: NSControl, version: EditableDocumentEditVersion)?
     private let songDuration = SongDurationDisplayModel()
     private var blankDocument: BlankTrackerDocument? {
         didSet {
@@ -416,9 +417,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.controlPanelView.songPositionStepper.action = #selector(currentSongPositionStepperChanged(_:))
         controller.controlPanelView.octaveSelector.target = self
         controller.controlPanelView.octaveSelector.action = #selector(octaveSelectionChanged(_:))
+        controller.controlPanelView.speedField.delegate = self
+        controller.controlPanelView.tempoField.delegate = self
 
         playbackEngine.positionDidChange = { [weak self] position in
             self?.applyPlaybackPosition(position)
+        }
+        playbackEngine.playbackTimingDidChange = { [weak self] in
+            self?.syncTimingControls()
         }
         playbackEngine.playbackDidStop = { [weak self] in
             guard let position = self?.playbackEngine.currentPosition else {
@@ -474,6 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func beginDocumentReplacement(_ action: DocumentReplacementAction) {
+        cancelTimingEdit()
         guard case let .confirmationRequired(request) = documentReplacementCoordinator.begin(action) else {
             return
         }
@@ -874,6 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func applyUntitledEditableCopy(_ document: BlankTrackerDocument) {
+        cancelTimingEdit()
         editableDocumentIdentity = UUID()
         loadedModuleIdentity = nil
         blankDocument = document
@@ -1351,6 +1359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fallback: () -> Void,
         refreshSongOrderEditor: Bool = true
     ) {
+        cancelTimingEdit()
         let presentation = LoadedModuleEditableCopyAlertHostPolicy.presentation(
             keyWindow: NSApp.keyWindow,
             mainWindow: mainWindow
@@ -1396,6 +1405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func refreshEditorsForCurrentDocumentState(refreshSongOrderEditor: Bool = true) {
+        syncTimingControls()
         if refreshSongOrderEditor {
             self.refreshSongOrderEditor()
         }
@@ -1656,6 +1666,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         editableDocumentIdentity.map { EditableDocumentEditVersion(identity: $0, revision: editableDocumentRevision) }
     }
 
+    private var timingEditVersion: EditableDocumentEditVersion? {
+        guard canEditStoppedArrangement, blankDocument != nil, loadedMetadata == nil else { return nil }
+        return currentEditableDocumentEditVersion
+    }
+
+    private func cancelTimingEdit() {
+        timingEdit = nil
+        controlPanelView?.cancelTimingEditing()
+    }
+
+    func control(_ control: NSControl, textShouldBeginEditing fieldEditor: NSText) -> Bool {
+        guard let version = timingEditVersion else { return false }
+        timingEdit = (control, version)
+        return true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard command == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        cancelTimingEdit()
+        syncTimingControls()
+        restoreTrackerEditorFocus()
+        return true
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField,
+              let panel = controlPanelView else { return }
+        let edit = timingEdit
+        timingEdit = nil
+        let movement = notification.userInfo?[NSText.movementUserInfoKey] as? Int
+        let commit = movement == NSTextMovement.return.rawValue ||
+            movement == NSTextMovement.tab.rawValue || movement == NSTextMovement.backtab.rawValue
+        let isSpeed = field === panel.speedField
+        let range = isSpeed ? 1...31 : 32...255
+        if commit, edit?.field === field, edit?.version == timingEditVersion,
+           let value = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)), range.contains(value) {
+            editableDocumentEditCoordinator.applyEdit(label: isSpeed ? "Change Speed" : "Change BPM") { document in
+                document.changeInitialTiming(.init(speed: isSpeed ? value : document.speed,
+                                                   bpm: isSpeed ? document.tempo : value))
+            }
+        }
+        syncTimingControls(endingEdit: field)
+    }
+
     private func currentEditableDocumentEditContext() -> EditableDocumentEditContext {
         editableDocumentContext(isPlaybackActive: !isStoppedForDocumentEdits)
     }
@@ -1887,6 +1941,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             )
 
             let stateUpdateStart = timingSession?.beginPhase()
+            cancelTimingEdit()
             cancelNoteAuditionForDocumentTransition()
             editableDocumentIdentity = nil
             loadedModuleIdentity = UUID()
@@ -1977,6 +2032,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func resetToBlankTrackerDocument() {
+        cancelTimingEdit()
         discardHiddenSongOrderEditorController()
         cancelNoteAuditionForDocumentTransition()
         let document = BlankTrackerDocument.makeDefault()
@@ -2142,6 +2198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func playPressed(_ sender: Any?) {
         let heartbeat = PlaybackMainThreadHeartbeatProbe.begin()
         let timingSession = beginPlayTimingSession()
+        cancelTimingEdit()
         guard prepareEditablePlaybackSnapshotForPlayIfNeeded(timingSession: timingSession) else {
             syncControlPanelView()
             recordPlayHeartbeat(heartbeat, timingSession: timingSession)
@@ -2212,6 +2269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc
     private func playCurrentPatternPressed(_ sender: Any?) {
         let timingSession = beginPlayTimingSession()
+        cancelTimingEdit()
         guard !playbackEngine.state.isPlaying,
               TrackerTransportCommandAvailability.canPlayCurrentPattern(
                   metadata: displayedMetadata,
@@ -2254,6 +2312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard displayedMetadata != nil else {
             return false
         }
+        cancelTimingEdit()
         if playbackEngine.state.isPlaying || playbackEngine.isPreparingPlayback {
             cancelNoteAuditionForDocumentTransition()
             playbackEngine.stop()
@@ -3345,11 +3404,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             sampleEditorWindowPresenter.refresh(displayState: currentSampleEditorDisplayState())
         }
 
+        var content: ControlPanelContent
         if let blankDocument {
             if shouldReloadInstrumentControls {
                 reloadInstrumentControls(for: blankDocument)
             }
-            var content = ControlPanelDisplayState.blankDocumentContent(
+            content = ControlPanelDisplayState.blankDocumentContent(
                 for: blankDocument,
                 selectedSongPositionIndex: selectedSongPositionIndex,
                 selectedOctave: selectedOctave,
@@ -3357,19 +3417,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 isEditModeEnabled: isEditModeEnabled,
                 isPlaybackActive: playbackEngine.state.isPlaying
             )
-            content.isPlaybackPreparing = playbackEngine.isPreparingPlayback
             content.songTime = ControlPanelDisplayState.songTimeDisplay(durationSeconds: songDuration.durationSeconds)
-            content.songTimeTooltip = songDuration.tooltip
-            controlPanelView?.apply(content)
-            return
-        }
-
-        if let metadata = loadedMetadata {
+        } else if let metadata = loadedMetadata {
             if shouldReloadInstrumentControls {
                 reloadInstrumentControls(for: metadata, selection: loadedModuleSelection)
             }
             let selectedInstrument = playbackEngine.song?.instrument(forInstrument: loadedModuleSelection.selectedInstrument)
-            var content = ControlPanelDisplayState.loadedModuleContent(
+            content = ControlPanelDisplayState.loadedModuleContent(
                 metadata: metadata,
                 selection: loadedModuleSelection,
                 selectedSongPositionIndex: selectedSongPositionIndex,
@@ -3383,15 +3437,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 ),
                 selectedInstrumentName: selectedInstrument?.name
             )
-            content.isPlaybackPreparing = playbackEngine.isPreparingPlayback
-            content.songTimeTooltip = songDuration.tooltip
-            controlPanelView?.apply(content)
         } else {
             if shouldReloadInstrumentControls {
                 reloadInstrumentControls(for: nil, selection: .default)
             }
-            controlPanelView?.apply(ControlPanelContent())
+            content = ControlPanelContent()
         }
+        content.isPlaybackPreparing = playbackEngine.isPreparingPlayback
+        content.songTimeTooltip = songDuration.tooltip
+        content.timing = timingPresentation(initial: content.timing.initial)
+        controlPanelView?.apply(content)
+    }
+
+    private func syncTimingControls(endingEdit: NSTextField? = nil) {
+        let initial = blankDocument?.initialTiming ?? loadedMetadata?.initialPlaybackTiming ?? .xmDefault
+        controlPanelView?.applyTiming(timingPresentation(initial: initial), endingEdit: endingEdit)
+    }
+
+    private func timingPresentation(initial: PlaybackTiming) -> ControlPanelTimingContent {
+        let version = timingEditVersion
+        if let timingEdit, timingEdit.version != version { cancelTimingEdit() }
+        return .init(initial: initial, effective: playbackEngine.observedPlaybackTiming, isEditable: version != nil)
     }
 
     private func restoreTrackerEditorFocus() {

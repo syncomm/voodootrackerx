@@ -15,8 +15,7 @@ struct ControlPanelContent: Equatable {
     var selectedInstrumentTooltip = TrackerEditorSelection.default.instrumentDisplayTitle
     var selectedSampleDisplay = TrackerEditorSelection.default.sampleDisplayTitle
     var selectedSampleTooltip = TrackerEditorSelection.default.sampleDisplayTitle
-    var tempo = "125"
-    var speed = "06"
+    var timing = ControlPanelTimingContent()
     var selectedOctave = 4
     var songPositionValue = 0
     var maximumSongPosition = 0
@@ -27,6 +26,15 @@ struct ControlPanelContent: Equatable {
     var isSongPositionEnabled = false
     var isPatternControlsEnabled = false
     var areInstrumentPlaceholdersEnabled = false
+}
+
+struct ControlPanelTimingContent: Equatable {
+    var initial = PlaybackTiming.xmDefault
+    var effective: PlaybackTiming?
+    var isEditable = false
+
+    var tempo: String { String((effective ?? initial).bpm) }
+    var speed: String { String(format: "%02ld", (effective ?? initial).speed) }
 }
 
 /// Document metadata only: never prepares audio or observes the transport clock.
@@ -223,8 +231,7 @@ enum ControlPanelDisplayState {
         content.selectedInstrumentTooltip = metadata.selectedInstrumentTooltip
         content.selectedSampleDisplay = metadata.selectedSampleDisplay
         content.selectedSampleTooltip = metadata.selectedSampleTooltip
-        content.tempo = metadata.tempo
-        content.speed = metadata.speed
+        content.timing.initial = document.initialTiming
         content.selectedOctave = selectedOctave
         content.songPositionValue = displayedSongPosition
         content.maximumSongPosition = metadata.maximumSongPosition
@@ -256,8 +263,7 @@ enum ControlPanelDisplayState {
         content.songLength = twoDigit(metadata.songLength)
         content.songPosition = twoDigit(selectedSongPositionIndex)
         content.restartPosition = twoDigit(metadata.restartPosition)
-        content.tempo = "\(metadata.defaultBPM)"
-        content.speed = twoDigit(metadata.defaultTempo)
+        content.timing.initial = metadata.initialPlaybackTiming
         content.selectedOctave = selectedOctave
         content.songPositionValue = selectedSongPositionIndex
         content.maximumSongPosition = max(0, metadata.songLength - 1)

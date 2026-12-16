@@ -282,6 +282,22 @@ Play Current Pattern starts the displayed/selected pattern from row 0 as an
 isolated loop. It must not assign that pattern into the order table, reset the
 selected POS/order, or change pattern data.
 
+## Speed and BPM
+
+Speed is ticks per row. BPM is beats per minute. In a stopped editable song,
+click either value and press Return to commit. Tab also commits and Escape
+cancels. Each changed value creates one shared document Undo action. The
+authoring ranges are Speed 1–31 and BPM 32–255. Empty, invalid, and unchanged
+input leaves the authored value and history intact. Existing positive XM
+header values display as authored, including values outside these ranges.
+
+Loaded MOD/XM values are read-only. Pending Play shows starting timing, as does
+playback before its first coherent timing observation. During Play and Loop,
+the fields display current effective timing from the playback head. A held row
+still displays its effective Speed. Stop, natural completion and playback
+failure restore starting timing. Command-row timing follows the
+[Fxx effect support](xm-effect-support.md), with no document edit during playback.
+
 ---
 
 # Rendering Performance

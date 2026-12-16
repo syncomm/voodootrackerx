@@ -80,8 +80,8 @@ final class ControlPanelView: NSView {
     let patternSelector = ControlPanelView.makePopupButton(width: Sizing.patternSelectorWidth)
     let patternRowCountField = ControlPanelView.makeReadoutField(width: Sizing.rowCountWidth, alignment: .center)
     let instrumentSelector = ControlPanelView.makePopupButton(minimumWidth: Sizing.instrumentSelectorMinimumWidth)
-    let tempoField = ControlPanelView.makeReadoutField(width: Sizing.tempoWidth, alignment: .center)
-    let speedField = ControlPanelView.makeReadoutField(width: Sizing.speedWidth, alignment: .center)
+    let tempoField = ControlPanelView.makeReadoutField(width: Sizing.timingWidth, alignment: .center)
+    let speedField = ControlPanelView.makeReadoutField(width: Sizing.timingWidth, alignment: .center)
     let octaveSelector = ControlPanelView.makePopupButton(width: Sizing.octaveSelectorWidth)
     let channelCountField = ControlPanelView.makeReadoutField(width: Sizing.channelCountWidth, alignment: .center)
 
@@ -119,8 +119,7 @@ final class ControlPanelView: NSView {
                 tooltip: content.selectedInstrumentTooltip
             )
         }
-        tempoField.stringValue = content.tempo
-        speedField.stringValue = content.speed
+        applyTiming(content.timing)
         octaveSelector.selectItem(withTitle: String(content.selectedOctave))
         loopButton.state = content.isLoopEnabled ? .on : .off
         editModeButton.state = content.isEditModeEnabled ? .on : .off
@@ -133,6 +132,32 @@ final class ControlPanelView: NSView {
         instrumentSelector.isEnabled = content.areInstrumentPlaceholdersEnabled &&
             instrumentSelector.selectedItem?.representedObject is Int
         applyTransportStyles(content)
+    }
+
+    func applyTiming(_ timing: ControlPanelTimingContent, endingEdit: NSTextField? = nil) {
+        let description = timing.effective == nil ? "Starting" : "Effective"
+        let instruction = timing.isEditable ? ". Press Return to apply." : ""
+        for (field, value, label) in [
+            (speedField, timing.speed, "speed (ticks per row)"),
+            (tempoField, timing.tempo, "BPM (beats per minute)")
+        ] {
+            if field.isEditable != timing.isEditable {
+                field.isEditable = timing.isEditable
+                field.isSelectable = timing.isEditable
+                field.focusRingType = timing.isEditable ? .default : .none
+                TrackerThemeStyling.applyReadoutRole(field, role: timing.isEditable ? .interactive : .readout)
+            }
+            if (field === endingEdit || field.currentEditor() == nil), field.stringValue != value {
+                field.stringValue = value
+            }
+            let tooltip = "\(description) \(label)\(instruction)"
+            if field.toolTip != tooltip { field.toolTip = tooltip }
+        }
+    }
+
+    func cancelTimingEditing() {
+        speedField.abortEditing()
+        tempoField.abortEditing()
     }
 
     /// Presents existing one-based instrument identities without inventing palette slots.
@@ -247,8 +272,8 @@ final class ControlPanelView: NSView {
         octaveSelector.selectItem(withTitle: "4")
         patternSelector.addItem(withTitle: ControlPanelDisplayState.patternDisplayTitle(patternIndex: 0))
         instrumentSelector.addItem(withTitle: "No Inst")
-        tempoField.stringValue = "125"
-        speedField.stringValue = "06"
+        for field in [tempoField, speedField] { field.isSelectable = false }
+        applyTiming(ControlPanelTimingContent())
         songTitleField.stringValue = BlankTrackerDocument.defaultTitle
         songTimeField.stringValue = "--:--"
         songLengthField.stringValue = "01"
@@ -272,9 +297,7 @@ final class ControlPanelView: NSView {
         instrumentSelector.cell?.lineBreakMode = .byTruncatingTail
         instrumentSelector.setAccessibilityLabel("Current instrument")
         patternSelector.setAccessibilityLabel("Current pattern")
-        tempoField.toolTip = "Initial BPM (beats per minute)"
         tempoField.setAccessibilityLabel("BPM (beats per minute)")
-        speedField.toolTip = "Initial speed (ticks per row)"
         speedField.setAccessibilityLabel("Speed (ticks per row)")
         octaveSelector.toolTip = "Selected editor octave"
         channelCountField.toolTip = "Tracker channels"

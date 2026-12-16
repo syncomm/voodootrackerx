@@ -763,6 +763,13 @@ final class PlaybackEngine: PlaybackTransport {
     private(set) var currentPosition: PlaybackPosition?
     private(set) var currentPublishedFollowPosition: PlaybackFollowPosition?
     private(set) var timing = PlaybackTiming.xmDefault
+    private var timingObservation: (intent: UInt64, timing: PlaybackTiming)?
+
+    /// Last accepted timing from this transport admission, including its Loop successors.
+    var observedPlaybackTiming: PlaybackTiming? {
+        guard state.mode != .stopped, timingObservation?.intent == preparationControlIntent else { return nil }
+        return timingObservation?.timing
+    }
     private var tickState = PlaybackTickState()
     private var timer: Timer?
     private var runtimeCMixerSongEndStopTimer: Timer?
@@ -809,6 +816,7 @@ final class PlaybackEngine: PlaybackTransport {
     var isPreparingPlayback: Bool { pendingPlay != nil }
 
     var positionDidChange: ((PlaybackPosition) -> Void)?
+    var playbackTimingDidChange: (() -> Void)?
     var playbackDidStop: (() -> Void)?
     var playbackDidFail: ((RuntimeCMixerAdmissionFault) -> Void)?
     var playbackHostDidFail: ((RuntimeCMixerHostFailure) -> Void)?
@@ -966,6 +974,7 @@ final class PlaybackEngine: PlaybackTransport {
         self.timing = timing
         if state.isPlaying {
             restartTimer()
+            publishEngineTimingIfNeeded()
         }
     }
 
@@ -1366,6 +1375,8 @@ final class PlaybackEngine: PlaybackTransport {
         let songEndStopStart = timingSession?.beginPhase()
         scheduleRuntimeCMixerSongEndStopIfNeeded()
         timingSession?.recordPhase("playback_engine_schedule_runtime_song_end_stop", startedAt: songEndStopStart)
+        guard preparationControlIntent == playAdmissionIntent, state.isPlaying else { return }
+        publishTimingAtPlaybackStart()
     }
 
     @discardableResult
@@ -1443,6 +1454,7 @@ final class PlaybackEngine: PlaybackTransport {
                 activeDebugStartTraceContext = nil
                 apply(action: .stop, nextState: .stopped)
                 logger.error("Unable to prepare runtime adapter event plan for debug seek; playback start aborted")
+                playbackTimingDidChange?()
                 return resolvedStart.position
             }
             let enterStart = timingSession?.beginPhase()
@@ -1465,10 +1477,14 @@ final class PlaybackEngine: PlaybackTransport {
             apply(action: .play, nextState: PlaybackState(mode: .playing, context: state.context))
             guard !serviceRuntimeCMixerAdmissionFailure() else { return resolvedStart.position }
             scheduleRuntimeCMixerSongEndStopIfNeeded()
+            if preparationControlIntent == seekAdmissionIntent, state.isPlaying {
+                publishTimingAtPlaybackStart()
+            }
         } else {
             publishPlaybackFollowPosition(timerPosition: resolvedStart.position, tickInRow: 0, allowBackendOverride: false)
             guard preparationControlIntent == seekAdmissionIntent else { return resolvedStart.position }
             apply(action: .stop, nextState: .stopped)
+            playbackTimingDidChange?()
         }
         return resolvedStart.position
     }
@@ -1574,18 +1590,21 @@ final class PlaybackEngine: PlaybackTransport {
         guard preparationControlIntent == stopAdmissionIntent else { return }
         restoreIsolatedPatternLoopSourceIfNeeded(configureAudioPlan: true)
         guard preparationControlIntent == stopAdmissionIntent else { return }
+        let hadActiveTimingPresentation = state.mode != .stopped
         apply(action: action, nextState: .stopped)
         if notify, wasActive {
             playbackDidStop?()
         }
         if let finalAdmissionFault { playbackDidFail?(finalAdmissionFault) }
         if let hostFailure, preparationControlIntent == stopAdmissionIntent { playbackHostDidFail?(hostFailure) }
+        if hadActiveTimingPresentation, preparationControlIntent == stopAdmissionIntent { playbackTimingDidChange?() }
     }
 
     func pause() {
         guard state.mode == .playing else {
             return
         }
+        let lastObservedTiming = observedPlaybackTiming
         if (audioEngine as? RuntimeCMixerUserLoopConsuming)?.hasRuntimeUserLoop == true {
             preparationTransportEpoch += 1 // A fresh Loop session must never reuse actual birth keys.
         }
@@ -1617,6 +1636,7 @@ final class PlaybackEngine: PlaybackTransport {
                 patternIndex: resumePosition.patternIndex, row: resumePosition.rowIndex)
         }
         apply(action: .pause, nextState: PlaybackState(mode: .paused, context: context))
+        timingObservation = (capturedHead?.timing ?? lastObservedTiming).map { (pauseIntent, $0) }
         guard preparationControlIntent == pauseIntent else { return }
         if let hostFailure {
             playbackHostDidFail?(hostFailure)
@@ -1626,6 +1646,7 @@ final class PlaybackEngine: PlaybackTransport {
             publishPlaybackFollowPosition(capturedHead.follow, timerPosition: capturedHead.follow.position,
                 timerTickInRow: capturedHead.follow.tickInRow, notifyDuplicatePositions: false)
         }
+        if preparationControlIntent == pauseIntent { playbackTimingDidChange?() }
     }
 
     func togglePlayPause(from context: PlaybackStartContext?) {
@@ -2206,9 +2227,11 @@ final class PlaybackEngine: PlaybackTransport {
             timer = nil
             return
         }
+        let intent = preparationControlIntent
         let timer = Timer(timeInterval: timing.tickDuration, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.advanceOneTick()
+                guard let self, self.preparationControlIntent == intent else { return }
+                self.advanceOneTick()
             }
         }
         self.timer = timer
@@ -2218,10 +2241,7 @@ final class PlaybackEngine: PlaybackTransport {
     func advanceOneTick() {
         guard !serviceRuntimeCMixerAdmissionFailure() else { return }
         if let provider = audioEngine as? RuntimeCMixerPlaybackHeadProviding, provider.hasRuntimePlaybackHead {
-            guard state.isPlaying, let head = provider.runtimePlaybackHead() else { return }
-            adoptRuntimePlaybackHead(head)
-            publishPlaybackFollowPosition(head.follow, timerPosition: head.follow.position,
-                timerTickInRow: head.follow.tickInRow, notifyDuplicatePositions: false)
+            publishRuntimePlaybackHead(from: provider)
             return
         }
         guard state.isPlaying,
@@ -2326,6 +2346,30 @@ final class PlaybackEngine: PlaybackTransport {
         currentPosition = head.follow.position
         timing = head.timing
         tickState.setTickInRow(head.follow.tickInRow % max(1, head.timing.speed), timing: head.timing)
+    }
+
+    private func publishRuntimePlaybackHead(from provider: RuntimeCMixerPlaybackHeadProviding) {
+        let intent = preparationControlIntent
+        let source = currentSourceGeneration
+        guard state.isPlaying, let head = provider.runtimePlaybackHead(),
+              preparationControlIntent == intent, currentSourceGeneration == source else { return }
+        adoptRuntimePlaybackHead(head)
+        publishPlaybackFollowPosition(head.follow, timerPosition: head.follow.position,
+            timerTickInRow: head.follow.tickInRow, notifyDuplicatePositions: false, observedTiming: head.timing)
+    }
+
+    private func publishTimingAtPlaybackStart() {
+        if !(audioEngine is RuntimeCMixerPlaybackHeadProviding) {
+            timingObservation = (preparationControlIntent, timing)
+        }
+        playbackTimingDidChange?()
+    }
+
+    private func publishEngineTimingIfNeeded() {
+        guard state.isPlaying, !(audioEngine is RuntimeCMixerPlaybackHeadProviding),
+              observedPlaybackTiming != timing else { return }
+        timingObservation = (preparationControlIntent, timing)
+        playbackTimingDidChange?()
     }
 
     private func captureRuntimePlaybackHeadForTransport() -> RuntimeCMixerPlaybackHead? {
@@ -2439,9 +2483,11 @@ final class PlaybackEngine: PlaybackTransport {
             return
         }
         let interval = min(0.05, max(1.0 / 60.0, timing.tickDuration))
+        let intent = preparationControlIntent
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.publishRuntimeCMixerHeldFollowPosition()
+                guard let self, self.preparationControlIntent == intent else { return }
+                self.publishRuntimeCMixerHeldFollowPosition()
             }
         }
         runtimeCMixerFollowTimer = timer
@@ -2456,11 +2502,8 @@ final class PlaybackEngine: PlaybackTransport {
     private func publishRuntimeCMixerHeldFollowPosition() {
         guard !serviceRuntimeCMixerAdmissionFailure() else { return }
         if let provider = audioEngine as? RuntimeCMixerPlaybackHeadProviding, provider.hasRuntimePlaybackHead {
-            guard runtimeCMixerSongEndStopPending, state.isPlaying,
-                  let head = provider.runtimePlaybackHead() else { return }
-            adoptRuntimePlaybackHead(head)
-            publishPlaybackFollowPosition(head.follow, timerPosition: head.follow.position,
-                timerTickInRow: head.follow.tickInRow, notifyDuplicatePositions: false)
+            guard runtimeCMixerSongEndStopPending else { return }
+            publishRuntimePlaybackHead(from: provider)
             return
         }
         guard runtimeCMixerSongEndStopPending,
@@ -2513,6 +2556,8 @@ final class PlaybackEngine: PlaybackTransport {
             applyImmediateTimingEffects()
         }
         recordRuntimeRowTransition(from: previousPosition, to: position, phase: "after_events")
+        guard preparationTransportEpoch == admissionEpoch, preparationControlIntent == admissionIntent else { return }
+        publishEngineTimingIfNeeded()
     }
 
     private func applyDebugStartTickIfNeeded(_ requestedTickInRow: Int?, at position: PlaybackPosition) {
@@ -3113,8 +3158,9 @@ final class PlaybackEngine: PlaybackTransport {
     /// Publishes the same immutable value used to update transport state; no second native read.
     private func publishPlaybackFollowPosition(_ followPosition: PlaybackFollowPosition,
         timerPosition: PlaybackPosition, timerTickInRow: Int, notifyDuplicatePositions: Bool,
-        resolverFailureReason: String? = nil) {
+        resolverFailureReason: String? = nil, observedTiming: PlaybackTiming? = nil) {
         let publicationIntent = preparationControlIntent
+        let publicationSource = currentSourceGeneration
         // The UI observer consumes row coordinates. Exact tick/frame state and
         // diagnostics still update below for every coherent native observation.
         let duplicateSuppressed = !notifyDuplicatePositions &&
@@ -3133,9 +3179,15 @@ final class PlaybackEngine: PlaybackTransport {
                 resolverFailureReason: resolverFailureReason
             )
         }
-        guard preparationControlIntent == publicationIntent else { return }
+        guard preparationControlIntent == publicationIntent, currentSourceGeneration == publicationSource else { return }
+        let timingChanged = observedTiming.map { $0 != observedPlaybackTiming } ?? false
+        if let observedTiming { timingObservation = (publicationIntent, observedTiming) }
         if !runtimeCMixerFollowPublicationDisabled, !duplicateSuppressed {
             positionDidChange?(followPosition.position)
+        }
+        if timingChanged, preparationControlIntent == publicationIntent,
+           currentSourceGeneration == publicationSource, observedPlaybackTiming == observedTiming {
+            playbackTimingDidChange?()
         }
     }
 

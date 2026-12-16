@@ -111,8 +111,7 @@ enum TrackerThemeMetrics {
         static let patternSelectorWidth: CGFloat = 60
         static let rowCountWidth: CGFloat = 46
         static let instrumentSelectorMinimumWidth: CGFloat = 180
-        static let tempoWidth: CGFloat = 44
-        static let speedWidth: CGFloat = 38
+        static let timingWidth: CGFloat = 54
         static let octaveSelectorWidth: CGFloat = 44
         static let channelCountWidth: CGFloat = 38
         static let stepperWidth: CGFloat = 18
@@ -204,10 +203,9 @@ enum TrackerThemeStyling {
         field.cell?.alignment = alignment
         field.lineBreakMode = .byTruncatingTail
         field.wantsLayer = true
-        field.layer?.backgroundColor = fieldBackgroundColor(for: role).cgColor
         field.layer?.borderWidth = TrackerThemeMetrics.ControlPanelSizing.borderWidth
-        field.layer?.borderColor = fieldBorderColor(for: role).cgColor
         field.layer?.cornerRadius = 2
+        applyReadoutRole(field, role: role)
         field.cell?.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.heightAnchor.constraint(equalToConstant: TrackerThemeMetrics.ControlPanelSizing.controlHeight).isActive = true
@@ -218,6 +216,11 @@ enum TrackerThemeStyling {
         } else {
             field.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
         }
+    }
+
+    static func applyReadoutRole(_ field: NSTextField, role: TrackerControlFieldRole) {
+        field.layer?.backgroundColor = fieldBackgroundColor(for: role).cgColor
+        field.layer?.borderColor = fieldBorderColor(for: role).cgColor
     }
 
     static func applyTransportButtonStyle(_ button: NSButton, style: TrackerControlButtonStyle) {

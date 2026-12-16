@@ -2806,6 +2806,7 @@ final class PlaybackEngineTests: XCTestCase {
 
         engine.play(from: PlaybackStartContext(moduleTitle: "example", songPosition: 0, patternIndex: 2, row: 0))
         XCTAssertEqual(engine.timing, PlaybackTiming(speed: 3, bpm: 183))
+        XCTAssertEqual(engine.observedPlaybackTiming, .init(speed: 3, bpm: 183))
 
         engine.advanceOneTick()
         engine.advanceOneTick()
@@ -2813,6 +2814,9 @@ final class PlaybackEngineTests: XCTestCase {
 
         XCTAssertEqual(engine.currentPosition, PlaybackPosition(orderIndex: 0, patternIndex: 2, rowIndex: 1))
         XCTAssertEqual(engine.timing, PlaybackTiming(speed: 3, bpm: 125))
+        XCTAssertEqual(engine.observedPlaybackTiming, .init(speed: 3, bpm: 125))
+        engine.stop()
+        XCTAssertNil(engine.observedPlaybackTiming)
     }
 
     @MainActor

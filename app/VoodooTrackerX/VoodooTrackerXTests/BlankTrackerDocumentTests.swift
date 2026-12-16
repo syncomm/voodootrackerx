@@ -4820,8 +4820,8 @@ final class BlankTrackerDocumentTests: XCTestCase {
         XCTAssertEqual(content.channelCount, "8")
         XCTAssertEqual(content.selectedInstrumentDisplay, "I01")
         XCTAssertEqual(content.selectedSampleDisplay, "S01 Empty des...")
-        XCTAssertEqual(content.tempo, "125")
-        XCTAssertEqual(content.speed, "06")
+        XCTAssertEqual(content.timing.tempo, "125")
+        XCTAssertEqual(content.timing.speed, "06")
         XCTAssertEqual(content.selectedOctave, 4)
         XCTAssertEqual(content.songPositionValue, 0)
         XCTAssertEqual(content.maximumSongPosition, 0)
@@ -4862,8 +4862,7 @@ final class BlankTrackerDocumentTests: XCTestCase {
         loadedLikeContent.channelCount = "16"
         loadedLikeContent.selectedInstrumentDisplay = "I07"
         loadedLikeContent.selectedSampleDisplay = "S03"
-        loadedLikeContent.tempo = "180"
-        loadedLikeContent.speed = "03"
+        loadedLikeContent.timing.initial = .init(speed: 3, bpm: 180)
         loadedLikeContent.selectedOctave = 7
         loadedLikeContent.isLoopEnabled = true
         loadedLikeContent.isEditModeEnabled = true
@@ -4887,8 +4886,8 @@ final class BlankTrackerDocumentTests: XCTestCase {
         XCTAssertEqual(content.channelCount, "8")
         XCTAssertEqual(content.selectedInstrumentDisplay, "I01")
         XCTAssertEqual(content.selectedSampleDisplay, "S01 Empty des...")
-        XCTAssertEqual(content.tempo, "125")
-        XCTAssertEqual(content.speed, "06")
+        XCTAssertEqual(content.timing.tempo, "125")
+        XCTAssertEqual(content.timing.speed, "06")
         XCTAssertEqual(content.selectedOctave, 4)
         XCTAssertFalse(content.isLoopEnabled)
         XCTAssertFalse(content.isEditModeEnabled)
@@ -4943,8 +4942,8 @@ final class BlankTrackerDocumentTests: XCTestCase {
         XCTAssertEqual(content.channelCount, "6")
         XCTAssertEqual(content.selectedInstrumentDisplay, "I01")
         XCTAssertEqual(content.selectedSampleDisplay, "S01")
-        XCTAssertEqual(content.tempo, "180")
-        XCTAssertEqual(content.speed, "03")
+        XCTAssertEqual(content.timing.tempo, "180")
+        XCTAssertEqual(content.timing.speed, "03")
         XCTAssertEqual(content.selectedOctave, 7)
         XCTAssertEqual(content.songPositionValue, 5)
         XCTAssertEqual(content.maximumSongPosition, 11)

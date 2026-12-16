@@ -47,6 +47,12 @@ struct ParsedModuleMetadata: Equatable {
         type == "XM" && (xmFlags & 0x0001) != 0
     }
 
+    /// Positive header values are authoritative. Missing or unsafe timing uses the XM defaults.
+    var initialPlaybackTiming: PlaybackTiming {
+        .init(speed: defaultTempo > 0 ? defaultTempo : PlaybackTiming.xmDefault.speed,
+              bpm: defaultBPM > 0 ? defaultBPM : PlaybackTiming.xmDefault.bpm)
+    }
+
     var displayText: String {
         var lines = [
             "Type: \(type)",

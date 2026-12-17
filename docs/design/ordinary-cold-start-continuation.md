@@ -2,15 +2,14 @@
 
 ## Status and authority
 
-**CLOSED on the PR branch; acceptance gates remain explicit.** This bounded PR #552 repair
+**CLOSED** through merged [#552](https://github.com/syncomm/voodootrackerx/pull/552).
+This bounded repair
 prepares a changed ordinary Play origin off Main through the existing native
 two-slot channel. Gregory approved its versioned finite-song diagnostic IDs,
 conditioned on source, timing, ordering and PCM preservation. That decision is
-accepted; compatibility, semantic/PCM controls and local Debug/Release workflow
-qualification are complete. Acceptance requires green final submitted-head
-normal/native CI and Gregory's composition/listening review and merge.
-ADR 015 remains PROPOSED. No memory waiver, backend freeze or wider release
-closure follows from this contract.
+accepted. Compatibility, semantic/PCM controls and Debug/Release workflow
+qualification cover the bounded repair. ADR 015 remains PROPOSED. The
+[roadmap](../roadmap.md) owns integrated resource, release, and freeze gates.
 
 An unchanged admitted full plan remains reusable at its compatible cold origin.
 A different order/row needs fresh cold semantics, including only the accepted
@@ -141,13 +140,8 @@ Local qualification covers repeated actual-app workflows on ordinary Debug and
 optimized Release, responsive Main during preparation, constructor/cache evidence,
 first actual C-host output timing, finite automatic tail Stop after a real edit,
 and absence of native delivery faults. The unchanged Release workflow includes
-at least ten cached replays. Codex owns final submitted-head native arm64
-ASan/optimized Release with protected expected traps and normal CI; Gregory owns
-physical composition/listening acceptance, including Open-time duration and edit
-refresh. Existing 972 / 1,000 / 2,333 ms planning and First Play
-API p50 gates remain unchanged; API return is not audible output or a DAC clock.
-Component ownership bounds do not establish an absolute whole-app memory budget
-or erase the provisionally disclosed mixed resource profile.
-
-Gregory retains final hands-on composition/listening acceptance and the merge
-decision. Those obligations remain open after automated qualification.
+at least ten cached replays. Existing 972 / 1,000 / 2,333 ms planning and
+First Play API p50 gates remain. Acoustic/DAC latency requires separate evidence.
+The mixed resource profile and component ownership bounds apply to their
+measured scopes. Gregory owns integrated composition and
+listening acceptance under the [roadmap](../roadmap.md).

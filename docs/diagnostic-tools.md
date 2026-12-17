@@ -442,6 +442,17 @@ and volume families. For example, use `--effect EEx`, `--effect-form E10`/`R0y`,
 stored cells, including patterns absent from the order list. Candidate presence
 requires bounded/runtime refinement before any claim of audible relevance.
 
+For Wave C prioritization, combine mode, structural/sample traits and raw
+effect evidence. For example, select `--frequency-table linear
+--has-forward-loop --has-volume-envelope --effect Rxy --effect X1x
+--effect-form R00 --effect-form X10` against a local inventory. Inspect the stored
+and listed-order counts before deciding which coordinates to probe. In the
+[public tracker label fixture](testing.md#xm-effect-column-verification), `R00`
+appears once in storage and twice in the listed order. `R03` appears once in an
+unlisted pattern and has a listed count of zero. The Fxx BPM parameter range is
+`20`–`FF` in hexadecimal; existing v1 inventory keys and filters retain their
+original spellings.
+
 Current package shape:
 
 ```text

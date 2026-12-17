@@ -71,6 +71,7 @@ ALL_FIXTURES = [
     "volume-lxx-loop-end.xm",
     "cold-volume-envelope-start.xm",
     "authored-bxx-fade-v1.xm",
+    "tracker-effect-labels-v1.xm",
 ]
 
 
@@ -796,6 +797,7 @@ class SyntheticXMFixtureGeneratorTests(unittest.TestCase):
                     (output_dir / "generated" / "volume-lxx-loop-end.xm").resolve(),
                     (output_dir / "generated" / "cold-volume-envelope-start.xm").resolve(),
                     (output_dir / "generated" / "authored-bxx-fade-v1.xm").resolve(),
+                    (output_dir / "generated" / "tracker-effect-labels-v1.xm").resolve(),
                 ],
             )
             self.assertEqual(
@@ -852,6 +854,7 @@ class SyntheticXMFixtureGeneratorTests(unittest.TestCase):
                     "generated/rxy-counter-timing-carry.xm",
                     "generated/tone-portamento-direction-latch.xm",
                     "generated/tone-portamento-retained-source-reset.xm",
+                    "generated/tracker-effect-labels-v1.xm",
                     "generated/tremolo-effects.xm",
                     "generated/vibrato-empty-route-state.xm",
                     "generated/vibrato-semantics.xm",
@@ -969,6 +972,7 @@ class SyntheticXMFixtureGeneratorTests(unittest.TestCase):
                     "generated/rxy-counter-timing-carry.xm",
                     "generated/tone-portamento-direction-latch.xm",
                     "generated/tone-portamento-retained-source-reset.xm",
+                    "generated/tracker-effect-labels-v1.xm",
                     "generated/tremolo-effects.xm",
                     "generated/vibrato-empty-route-state.xm",
                     "generated/vibrato-semantics.xm",
@@ -1082,6 +1086,7 @@ class SyntheticXMFixtureGeneratorTests(unittest.TestCase):
                     "xm:volume-lxx-loop-end.xm": "generated/volume-lxx-loop-end.xm",
                     "xm:cold-volume-envelope-start.xm": "generated/cold-volume-envelope-start.xm",
                     "xm:authored-bxx-fade-v1.xm": "generated/authored-bxx-fade-v1.xm",
+                    "xm:tracker-effect-labels-v1.xm": "generated/tracker-effect-labels-v1.xm",
                     "xm:extreme-pitch-state-linear.xm": "generated/extreme-pitch-state-linear.xm",
                     "xm:cold-tone-portamento-initialization.xm": "generated/cold-tone-portamento-initialization.xm",
                     "xm:tone-portamento-retained-source-reset.xm": "generated/tone-portamento-retained-source-reset.xm",

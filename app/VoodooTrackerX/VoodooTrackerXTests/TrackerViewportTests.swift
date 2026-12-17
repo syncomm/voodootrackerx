@@ -369,29 +369,44 @@ final class TrackerViewportTests: XCTestCase {
     }
 
     func testXMEffectDisplayKeepsClassicLowCommandLetters() {
-        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x00, effectParam: 0x01), "001")
+        for (byte, letter) in "0123456789ABCDEF".enumerated() {
+            XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: UInt8(byte), effectParam: 0x01), "\(letter)01")
+        }
+        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x00, effectParam: 0x00), "...")
         XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x0F, effectParam: 0x00), "F00")
+        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x0E, effectParam: 0x00), "E00")
+        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x0E, effectParam: 0x90), "E90")
         XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x0E, effectParam: 0x9C), "E9C")
     }
 
     func testXMEffectDisplayMapsRecognizedHighCommandBytesToClassicLetters() {
-        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x10, effectParam: 0x40), "G40")
-        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x11, effectParam: 0x01), "H01")
-        XCTAssertNotEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x11, effectParam: 0x01), "1101")
+        let vectors: [(UInt8, UInt8, String)] = [
+            (0x10, 0x40, "G40"), (0x10, 0x00, "G00"), (0x11, 0x01, "H01"), (0x11, 0x00, "H00"),
+            (0x14, 0x02, "K02"), (0x14, 0x00, "K00"), (0x15, 0x0A, "L0A"), (0x15, 0x00, "L00"),
+            (0x19, 0x40, "P40"), (0x19, 0x00, "P00"), (0x1B, 0x03, "R03"), (0x1B, 0x00, "R00"),
+            (0x1D, 0x1F, "T1F"), (0x1D, 0x00, "T00"),
+            (0x21, 0x10, "X10"), (0x21, 0x20, "X20"), (0x21, 0x2F, "X2F"),
+            // The raw family stays visible for unsupported subcommands too.
+            (0x21, 0x00, "X00"), (0x21, 0x30, "X30"), (0x21, 0x50, "X50"), (0x21, 0xFF, "XFF"),
+        ]
+        for (type, parameter, expected) in vectors {
+            let field = XMEffectCommandDisplay.formatEffectField(effectType: type, effectParam: parameter)
+            XCTAssertEqual(field, expected)
+            XCTAssertEqual(field.utf16.count, XMEffectCommandDisplay.fieldWidth, field)
+        }
     }
 
     func testXMEffectDisplayFieldWidthStaysStableForHighAndUnknownCommands() {
-        let fields = [
-            XMEffectCommandDisplay.formatEffectField(effectType: 0x00, effectParam: 0x00),
-            XMEffectCommandDisplay.formatEffectField(effectType: 0x0F, effectParam: 0x00),
-            XMEffectCommandDisplay.formatEffectField(effectType: 0x11, effectParam: 0x01),
-            XMEffectCommandDisplay.formatEffectField(effectType: 0xFE, effectParam: 0x7A),
-        ]
-
-        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0xFE, effectParam: 0x7A), "?7A")
-        for field in fields {
+        let recognized = Array(UInt8(0x00)...0x11) + [0x14, 0x15, 0x19, 0x1B, 0x1D, 0x21]
+        XCTAssertEqual(XMEffectCommandDisplay.fieldWidth, 3)
+        for type in UInt8.min...UInt8.max {
+            let field = XMEffectCommandDisplay.formatEffectField(effectType: type, effectParam: 0x7A)
             XCTAssertEqual(field.utf16.count, XMEffectCommandDisplay.fieldWidth, field)
+            if !recognized.contains(type) {
+                XCTAssertEqual(field, "?7A", "Raw effect byte \(type)")
+            }
         }
+        XCTAssertEqual(XMEffectCommandDisplay.formatEffectField(effectType: 0x23, effectParam: 0x00), "?00")
     }
 
     func testSpacebarShortcutDoesNotMapToPatternEditInput() {

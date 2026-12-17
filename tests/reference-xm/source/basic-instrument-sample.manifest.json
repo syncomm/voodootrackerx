@@ -16333,6 +16333,82 @@
       "xm_output": "generated/authored-bxx-fade-v1.xm",
       "xm_sha256": "1e1d4f6b4638079d88fda025c78a4fe33b81117bac1b88c4979540672f8ed6d9",
       "xm_size_bytes": 1191
+    },
+    {
+      "id": "tracker-effect-labels-v1",
+      "intended_tests": ["Tracker display and raw cell preservation in the Linear editable copy", "Static stored and listed-order inventory"],
+      "module": {
+        "bpm": 125,
+        "channels": 4,
+        "flags": 1,
+        "instruments": [
+          {
+            "name": "PUBLIC TRIANGLE",
+            "samples": [
+              {
+                "encoding": "signed_16_bit_delta_pcm",
+                "finetune": 0,
+                "loop": {"length_frames": 64, "mode": "forward", "start_frame": 0},
+                "name": "TRIANGLE64",
+                "panning": 160,
+                "pcm_recipe": {"amplitude": 12288, "frame_count": 64, "period_frames": 16, "waveform": "triangle"},
+                "pcm_sha256": "2950c5f45ddff0117467186672cb27a397c50caa2707e1eba5508ac0f6ea36c2",
+                "relative_note": 0,
+                "slot": 0,
+                "volume": 32
+              }
+            ],
+            "note_sample_map": [{"start_note": 1, "end_note": 96, "sample": 0}],
+            "volume_envelope": {"enabled": true, "points": [[0, 64], [4, 48]], "type_flags": 1},
+            "panning_envelope": {"enabled": false, "points": [], "type_flags": 0},
+            "fadeout": 256,
+            "autovibrato": {"type": 0, "sweep": 0, "depth": 0, "rate": 0}
+          }
+        ],
+        "orders": [0, 0],
+        "patterns": [
+          {
+            "rows": 16,
+            "events": [
+              {"row": 0, "channel": 0, "note": "C-4", "instrument": 1, "volume_column": 48, "effect_type": 16, "effect_parameter": 64},
+              {"row": 0, "channel": 1, "note": "E-4", "instrument": 1, "volume_column": 80, "effect_type": 17, "effect_parameter": 0},
+              {"row": 0, "channel": 2, "note": 0, "effect_type": 15, "effect_parameter": 3},
+              {"row": 1, "channel": 0, "note": 0, "effect_type": 20, "effect_parameter": 0},
+              {"row": 1, "channel": 1, "note": 0, "effect_type": 21, "effect_parameter": 0},
+              {"row": 1, "channel": 2, "note": 0, "effect_type": 25, "effect_parameter": 0},
+              {"row": 1, "channel": 3, "note": 0, "effect_type": 27, "effect_parameter": 0},
+              {"row": 2, "channel": 0, "note": 0, "effect_type": 29, "effect_parameter": 0},
+              {"row": 2, "channel": 1, "note": 0, "effect_type": 33, "effect_parameter": 16},
+              {"row": 2, "channel": 2, "note": 0, "effect_type": 33, "effect_parameter": 47},
+              {"row": 2, "channel": 3, "note": 0, "effect_type": 18, "effect_parameter": 171},
+              {"row": 3, "channel": 0, "note": 0, "effect_type": 14, "effect_parameter": 156},
+              {"row": 3, "channel": 1, "note": 0, "effect_type": 33, "effect_parameter": 80},
+              {"row": 3, "channel": 2, "note": 0, "effect_type": 35, "effect_parameter": 0},
+              {"row": 3, "channel": 3, "note": 0, "effect_type": 15, "effect_parameter": 32},
+              {"row": 4, "channel": 0, "note": 0, "effect_type": 31, "effect_parameter": 90}
+            ]
+          },
+          {
+            "rows": 2,
+            "events": [
+              {"row": 0, "channel": 0, "note": 0, "effect_type": 27, "effect_parameter": 3},
+              {"row": 0, "channel": 1, "note": 0, "effect_type": 254, "effect_parameter": 122}
+            ]
+          }
+        ],
+        "restart_position": 0,
+        "speed": 6,
+        "title": "VTX EFFECT LABELS V1",
+        "tracker_name": "VTX PUBLIC RECIPE V1"
+      },
+      "name": "tracker-effect-labels-v1.xm",
+      "purpose": "Version 1 tracker label witness with original generated PCM and an unlisted pattern for static inventory.",
+      "significant_rows": ["Pattern 0 rows 0–4: classic and recognized high effects, an unsupported X subcommand, and unknown raw bytes.", "Pattern 1 row 0: R03 and raw FE:7A, stored but absent from the order list."],
+      "source_manifest": "source/basic-instrument-sample.manifest.json",
+      "unsupported_semantics": ["Display and static inventory only. This fixture establishes no new playback support."],
+      "xm_output": "generated/tracker-effect-labels-v1.xm",
+      "xm_sha256": "12ec5cd35611961c70595e6c230990d3137693ce76c50ececd68e2ede5e9450d",
+      "xm_size_bytes": 892
     }
   ],
   "generator": "scripts/generate-synthetic-xm-fixtures.py",

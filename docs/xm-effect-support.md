@@ -43,7 +43,18 @@ authority. E90 now reports applied, no-route or NOTE_OFF-suppressed dispatch.
 
 Start here for what each command does. A Closed status covers its named bounded contract, not universal reference PCM or the Release gates. Shared-setting explanations and optional exact rules are in [more about effect commands](#more-about-effect-commands) and the linked technical sections. Shared warm-envelope, selected-order and output-tail obligations remain in the [closure inventory](ft2-xm-closure-matrix.md#open-and-retained-difference-inventory).
 
-**Cold live entry and user Loop:** Normal Play resolves the selected cold order/row before preparation. Explicit user-pattern Loop carries actual executed state and source births through bounded native batches under the [bounded #516 contract](design/user-pattern-loop-continuation.md), CLOSED on this PR branch with local qualification complete. The mixed resource profile is provisionally authorized for PR/native CI only; green final submitted-head native arm64 CI remains required (Codex). Accepted effect semantics and G38B's current-pattern/implicit-row-0 policy remain unchanged. Gregory's final hands-on acceptance and broader release gates remain open.
+**Tracker labels.** The [effect field](tracker-behavior-spec.md#effect-column-display)
+projects the raw command family and parameter. `X1x` and `X2x` implement
+extra-fine portamento. Other parameters on raw byte `21` display under `X`,
+including unsupported extension forms such as `X50`. The table below governs
+playback support.
+
+**Cold live entry and user Loop.** Normal Play resolves the selected cold
+order/row before preparation. Explicit user-pattern Loop carries executed state
+and source births through bounded native batches under the closed
+[#516 contract](design/user-pattern-loop-continuation.md). G38B owns the
+current-pattern and implicit row-0 policy. Broader resource and release gates
+remain open.
 
 **Tuning:** Linear and Amiga are the two XM tuning systems; they affect how notes and pitch slides are tuned.
 
@@ -69,7 +80,7 @@ Start here for what each command does. A Closed status covers its named bounded 
 | `E3x` | Glissando control | Implemented | Closed | Persistent glissando setting; zero off, nonzero on | Both | Makes tone slides step through tuned notes while preserving the underlying continuous slide. Ordinary in-song tone output is the bounded closed contract. |
 | `E4x` | Vibrato control | Implemented | Closed | Persistent vibrato waveform/reset setting | Not applicable | Chooses the vibrato waveform and whether a new note restarts its cycle. |
 | `E5x` | Set finetune | Implemented | Partial | None; without a note it is inert | Both | Changes the tuning used by a note triggered on this row. The tested same-note tuning changes work in both modes; a no-note command is inert and wider trigger compatibility remains unqualified. |
-| `E6x` | Pattern loop | Implemented | Partial | Pattern-local loop start and repeat counter per channel | Not applicable | Repeats part of the current pattern, using row 0 when its channel has no applicable E60 marker. Cold live entry and explicit user Loop use executed state under [#516](design/user-pattern-loop-continuation.md); local qualification is complete and submitted-head native CI/maintainer acceptance remains required. Known difference — intentionally not emulated: numeric anchors/counters do not leak between patterns. |
+| `E6x` | Pattern loop | Implemented | Partial | Pattern-local loop start and repeat counter per channel | Not applicable | Repeats part of the current pattern, using row 0 when its channel has no applicable E60 marker. Cold live entry and explicit user Loop use executed state under the closed [#516 contract](design/user-pattern-loop-continuation.md). VTX intentionally keeps numeric anchors and counters local to each pattern. |
 | `E7x` | Tremolo control | Implemented | Closed | Persistent tremolo waveform/reset setting, separate from vibrato | Not applicable | Chooses the tremolo waveform and whether a new note restarts its cycle. The verified ramp follows FT2’s shared-phase quirk. |
 | `E8x` | Inert in FT2 XM | FT2-inert | Closed | None | Not applicable | Does nothing in FT2 XM. Use `8xx` for panning; the audible E8 alias is outside this target. |
 | `E9x` | Retrigger note | Implemented | Closed | No ordinary interval replay; `E90` has separate row-entry behavior | Not applicable | Restarts the current sample at eligible local tick phases; `E90` restarts on row entry. Bounded in-song offset/completion and held/delayed/released composition is verified; post-song tails remain separate ([scope](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)). |
@@ -79,7 +90,7 @@ Start here for what each command does. A Closed status covers its named bounded 
 | `EDx` | Note delay | Implemented | Partial | None | Not applicable | Delays starting a note until a later tick of this row, restoring its mapped sample defaults then. Unusual note-off plus delay/held-row precedence still needs characterization. |
 | `EEx` | Pattern delay | Implemented | Closed | None | Not applicable | Holds the row longer while tick effects keep running. Ordinary timing and bounded jump/break/loop combinations are verified. |
 | `EFx` | Inert in FT2 XM | FT2-inert | Closed | None | Not applicable | Does nothing in FT2 XM. Destructive MOD funk/invert-loop and XM macro hacks are not enabled. |
-| `F01...F1F` / `F20...FFF` | Speed / BPM | Implemented | Closed | None | Not applicable | Changes ticks per row or tempo immediately on this row. The last speed and last tempo commands win independently; `F20` is a valid tempo. |
+| `Fxx` (parameter `01`–`1F` / `20`–`FF`) | Speed / BPM | Implemented | Closed | None | Not applicable | Changes ticks per row or tempo immediately on this row. The last speed and last tempo commands win independently. `F20` is a valid tempo. |
 | `F00` | Safe zero-speed policy | Implemented | Known difference | None | Not applicable | Intentional timing no-op: preserves positive speed/BPM and nonzero channel writers; bounded policy CLOSED. See [the accepted policy](#intentional-f00-safe-zero-speed-policy). |
 | `Gxx` | Global volume | Implemented | Closed | None | Not applicable | Sets the whole song’s volume. Notes and held output observe the change in channel execution order. |
 | `Hxy` / `H00` | Global volume slide | Implemented | Known difference | Remembers one global-slide amount; unseeded `H00` is a no-op | Not applicable | Gradually changes the whole song’s volume. Known difference — intentionally not emulated: `H00` without previous slide history leaves volume alone where FT2 can make a small volume change. |
@@ -146,7 +157,7 @@ Instrument defaults, ongoing notes and envelopes also interact. A cut can silenc
 | `E3x` | Recorded scope: bounded G36 parent. Actual 3xx/300, 5xy and volume Fx output uses the bounded note/finetune grid after continuous movement and target clamp. Internal period, target, direction, speed and source cursor remain independent; the control alone publishes no pitch. G32 composes after projected output. Bounded in-song modulation is closed under G39. Reference memory: Special; E30 off, E31...E3F on; persistent per-channel state. |
 | `E4x` | All 16 controls: sine/ramp/square/square; bit 2 suppresses phase reset; bit 3 ignored. Bounded control contract only. Reference memory: Special; persistent control for `4xy`/`6xy`. |
 | `E5x` | Recorded scope: G29 in-range Amiga trigger closed. Ordinary exact mapped note trigger uses `16 * nibble - 128` instead of header finetune, preserving relative note, defaults/reset and latent tone target/direction/speed. No-note E5 does not retune current/later sources. Amiga reports inert; the Linear legacy no-note diagnostic is unchanged. G30B supplies ordinary admission below. Reference memory: None; no-note form inert. |
-| `E6x` | Recorded scope: bounded G38 closed. G37A initial-state and G38A ordered pending-row foundations remain closed. G38B uses this pattern's executed E60 or implicit row 0, independent counters and natural row-0 entry, intentionally excluding FT2 leakage. Bounded live cold entry is implemented under [#516](design/user-pattern-loop-continuation.md); local qualification is complete; submitted-head native CI and maintainer acceptance remain required. Reference memory: Special; pattern-local channel anchor/counter. |
+| `E6x` | Recorded scope: bounded G38 closed. G37A initial-state and G38A ordered pending-row foundations remain closed. G38B uses this pattern's executed E60 or implicit row 0, independent counters and natural row-0 entry, intentionally excluding FT2 leakage. The closed [#516 contract](design/user-pattern-loop-continuation.md) covers bounded live cold entry. Reference memory: Special; pattern-local channel anchor/counter. |
 | `E7x` | All nibble aliases and phase-reset suppression are supported; ramp retains FT2's vibrato-phase sign quirk. Bounded `7xy` in-song audio is closed under G39. Reference memory: Special; persistent control independent of E4. |
 | `E8x` | Dummy dispatch; current no-op matches. OpenMPT's audible panning alias is outside FT2 v1; use supported `8xx`. Reference memory: None. |
 | `E9x` | G19 `E90` row-entry routing/carry/reset is closed. E91...E9F retain existing nonzero-tick resets and offsets. Onset/ramp parity and `Rxy` are separate. Reference memory: Special; no ordinary interval replay. |
@@ -231,7 +242,6 @@ Its exit criterion is:
 
 Remaining FT2/XM v1 targets include:
 
-- green final submitted-head native arm64 ASan/Release CI (Codex) and Gregory's Loop-on review/merge of the locally qualified #516 contract;
 - remaining relevant E-command gaps;
 - volume-column vibrato and effect-memory gaps; and
 - broader Amiga-table pitch parity where it remains in v1 scope.
@@ -248,12 +258,11 @@ Bounded Q2 offline source admission is closed under the
 source order/continuation and the 256/4096 native limits. G35 ordinary EEx now
 uses that foundation under the bounded contract below. High variable process RSS
 remains broader historical debt owned by the post-G41 planning/memory audit.
-The #516 contract has completed local qualification with its matched resource
-tradeoffs disclosed. That specific mixed profile is provisionally authorized for
-PR submission/native CI only; it establishes no memory budget or whole-app
-improvement. Broader low-end-memory qualification remains a release obligation.
-Historical debt and bounded component ownership grant no waiver for material new
-resource regressions or the original qualification gates.
+The closed [#516 contract](design/user-pattern-loop-continuation.md) records
+its mixed resource profile. Whole-process memory and performance remain subject
+to the [integrated release gates](roadmap.md#current-target--exit-gate). The
+proposed [8 GiB study](decisions/015-playback-planning-history-resource-budgets.md)
+remains deferred.
 
 Each effect-family slice uses the smallest sufficient project-generated public
 XM fixture and a deterministic automated regression. An ft2-clone WAV rendered
@@ -292,11 +301,10 @@ those labels do not indicate missing ordinary timing.
 
 G38A implements the bounded local B/D/E6 pending-position contract below.
 G38B closes its bounded composition and safe traversal policy below.
-#516's bounded live-entry/Loop contract is locally qualified; green final
-submitted-head native CI (Codex) and Gregory's Loop-on review/merge remain required. G21 offline E9/Rxy retirement has its separate bounded closure;
-interpolation/onset residuals and broader host/offline qualification remain
-separately owned. The qualified musical-study numerical difference has its own
-narrow policy. These contracts do not establish universal FT2 PCM parity.
+#516's bounded live-entry/Loop and G21 offline E9/Rxy retirement contracts are
+closed. Interpolation/onset residuals and broader host/offline qualification
+retain their scope. The qualified musical-study numerical difference has its
+own narrow policy.
 
 ### Bounded G38A traversal precedence
 
@@ -356,9 +364,8 @@ No parser, persistence, capacity, runtime-host or callback contract changes.
 [ImplicitPatternLoopTests](../tests/vtx_render_bounded_xm/ImplicitPatternLoopTests.swift),
 [TraversalPrecedenceTests](../tests/vtx_render_bounded_xm/TraversalPrecedenceTests.swift)
 and app runtime controls pin the policy and existing safety boundaries.
-Bounded G37 cold live entry is **CLOSED on this PR branch**, with local qualification
-complete under the [#516 contract](design/user-pattern-loop-continuation.md).
-Acceptance requires green final submitted-head native CI (Codex) and Gregory's Loop-on review/merge.
+Bounded G37 cold live entry is **CLOSED** under the merged
+[#516 contract](design/user-pattern-loop-continuation.md).
 Explicit user Loop
 retains E6 state across batch splits and starts a new pattern-local occurrence at
 natural wrap; E64 never selects a preceding pattern. Wider release gates remain open.
@@ -429,11 +436,11 @@ headers. Existing ignored-cell fields retain absent-map versus mapped-unavailabl
 attribution; no fallback success is reported. Ordinary instrument-only cached
 state and nonzero instrument-only EDx retain their separate dispatch contracts.
 
-The bounded ordinary correction is CLOSED on this branch after local SwiftPM,
-Xcode, Python, offline PCM and hygiene qualification. Acceptance requires final
-submitted-head native CI and Gregory's review/merge; this is not v0.5 release
-qualification. [Accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
-remains binding; no abnormal-file FT2 behavior or read-only exception is approved.
+The bounded ordinary correction is **CLOSED** through merged
+[#559](https://github.com/syncomm/voodootrackerx/pull/559).
+[Accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
+requires strict routing. Any future read-only exception requires independent
+reference evidence and explicit approval.
 The earlier ft2-clone LUT inference establishes no independent playback exception.
 
 Absent routing, a missing mapped identity, declared zero-payload header metadata,
@@ -655,10 +662,8 @@ pins inherited and competing timing, held/delayed/released sources, traversal,
 cold origins and exact whole/split/window/stream/shared-C output in both modes
 and rates, including fractional BPM. Raw `ignoredF00` diagnostics are unapplied;
 executed timing, ticks, frames, source births/releases and cursors match blank
-controls. The bounded contract is CLOSED on this branch after focused local
-Debug and optimized DEBUG-off qualification. Submitted-head ordinary CI including
-ROWSTACK1, full physical native admission and Gregory's review/merge remain
-acceptance gates. Host/DAC, integrated tails, #566 and callback safety stay separate.
+controls. The bounded contract is **CLOSED** through merged #572. The
+[roadmap](roadmap.md) owns the separate tail, physical-host, and release boundaries.
 
 ### Frequency Table Support
 
@@ -936,10 +941,9 @@ the actual canonical Debug prewarm regression. The 608 accepted protected output
 pairs stay exact and the original
 planning / First Play / heavy p50 gates pass with a thin planning margin and
 retained high-tail samples. See the [G39C stack contract](ft2-xm-closure-matrix.md#g39c-debug-prewarm-stack-lifetime).
-The bounded G39 in-song acceptance ledger is CLOSED. Post-song host/offline tail
-parity and planning/real-time audits stay OPEN; bounded #516 live entry is locally qualified with submitted-head native CI and maintainer acceptance required;
-G40's bounded opt-in static law and G41B admission/memory/retirement are merged;
-G41C's bounded shared geometry is CLOSED; historical-input and integration limits remain.
+The bounded G39 in-song acceptance ledger is CLOSED. Bounded #516 live entry,
+G40's opt-in static law and G41's sample lifecycle have their own closed scopes.
+The [roadmap](roadmap.md) owns broader host/offline, resource and release qualification.
 
 Ordinary note-bearing EDx/Bx executes Bx on the incoming channel/source through
 the delay tick, then on the admitted source after the existing trigger reset
@@ -1027,8 +1031,8 @@ support alone does not close these domains:
   target, preserving neutral/static baselines and silent routes. Existing
   normal-domain Q8 uses playback endpoint 63 while preserving raw point 64.
   G06 remains bounded in both profiles; the intentional extreme reference-wrap
-  difference remains distinct from the approved [logical pan release policy](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release),
-  whose codification qualification, specific-pair listening and merge acceptance remain pending.
+  difference remains distinct from the [logical pan release policy](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release)
+  accepted through merged #563.
   Lxx now positions the existing pan clock under the sounding instrument's raw
   volume-sustain flag, independent of volume enable/loop flags. Command-frame
   position/value controls match the pinned reference at both rates. The bounded
@@ -1045,10 +1049,9 @@ support alone does not close these domains:
   intentionally adopts the first represented value instead of the pinned clone's
   stale accumulator/slope and is CLOSED through merged #564. The independently
   accepted [before-first Lxx policy](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx)
-  holds the first value without skipping the authored point/slope; codification is
-  CLOSED on this PR branch, pending submitted-head normal/native CI and Gregory's
-  review/merge. Broader pan-output qualification remains open; logical pan
-  release intentionally resumes the tail instead of the reference's stale hold.
+  holds the first value and reaches the authored point/slope. Its bounded
+  codification is CLOSED through merged #565. Broader pan-output qualification
+  remains open. Logical pan release intentionally resumes the tail.
   #539's scoped performance exception does not close global Release gates. See the
   [owned volume policy](design/xm-reset-output-ramp.md#g31-bounded-volume-envelope-q8-arithmetic).
   Instrument autovibrato (G32) is closed under its accepted bounded VTX
@@ -1073,14 +1076,13 @@ support alone does not close these domains:
   E60 lookup. The [#516 contract](design/user-pattern-loop-continuation.md)
   implements that cold origin in live preparation and explicit user Loop, with
   bounded executed-state/source continuation and protected full-plan controls.
-  Local qualification is complete; submitted-head native CI (Codex), Gregory's
-  Loop-on review/merge and broader resource/release gates remain required.
+  The bounded contract is closed. Broader resource and release gates remain open.
   G38B closes the bounded pattern-local and safety policy above: prior-pattern
   E60 cannot suppress the current implicit origin; counters and natural entry
   stay local. FT2 inherited numeric offsets and stale entry are intentional
-  differences. Bounded G37 live entry is locally qualified, with submitted-head
-  native CI and maintainer acceptance required; explicit user Loop does not
-  broaden module-defined indefinite replay or universal FT2 parity.
+  differences. Explicit user Loop has its own scope. The merged
+  [ordinary continuation contract](design/ordinary-cold-start-continuation.md)
+  separately documents valid module-authored Bxx cycles.
 - **Pitch and mode:** Linear in-range arpeggio ordering is closed under G25;
   Amiga quantized arpeggio reuses it under G26; G27 upward slides and G28
   5xy/Fx consumers close their bounded mode paths. G29 closes in-range Amiga
@@ -1112,8 +1114,7 @@ support alone does not close these domains:
   dispatch-owned setters; fine volume is skipped and legal slides/memory retain
   their eligibility. No reset/re-key occurs. Masked-zero Kxx
   Policy A is accepted through merged #571. The separate [F00 safe policy](#intentional-f00-safe-zero-speed-policy)
-  is CLOSED on this branch, pending submitted-head CI, full physical admission and
-  Gregory's review/merge. The precedence parent remains PARTIAL for unavailable
+  is CLOSED through merged #572. The precedence parent remains PARTIAL for unavailable
   historical EE2 input provenance and integrated cross-family qualification, owned
   by Gregory with Codex execution under a separate contract. G23/G24/G35/G38 retain
   their bounded authorities.

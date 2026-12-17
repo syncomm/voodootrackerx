@@ -72,13 +72,15 @@ install a runner, daemon, signing service, account or network configuration.
 | Required gate | Current baseline |
 | --- | --- |
 | Selected app / package Debug ASan | 103 / 69 exact named cases |
-| Full optimized app with existing DEBUG test hooks | 1,938 exact named cases |
+| Full optimized app with existing DEBUG test hooks | 1,939 exact named cases |
 | Full optimized package, DEBUG off and testable | 1,020 exact named cases |
 | Optimized guard controls | Four actual SIGTRAP outcomes |
 | Ordinary optimized product | DEBUG off, non-ASan, XCTest-free |
 
-Preparation discovers 1,938 app and 1,035 package Debug cases without executing
-test methods. The two empty-cell storage regressions run in both package configurations.
+Preparation discovers 1,939 app and 1,035 package Debug cases without executing
+test methods. The app addition in both configurations is
+`AppDocumentEditTests/testTrackerShowsDecodedXMEffectLabelsInLoadedAndEditablePatterns`.
+The two empty-cell storage regressions run in both package configurations.
 The selected ASan roster remains 103/69. Earlier release-policy
 and F00 additions retain their accepted selectors.
 

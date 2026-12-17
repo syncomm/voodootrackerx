@@ -32,7 +32,8 @@ contracts' native qualification requirements use this gate. The separate
 [physical idle and cold-start obligation](roadmap.md#physical-idle-and-cold-start-qualification)
 is **CLOSED** for the qualified product source and physical route. The historical
 hosted stalls remain in [#566](https://github.com/syncomm/voodootrackerx/issues/566)
-for maintainer disposition. Backend freeze and v0.5 remain HOLD.
+for nonblocking monitoring. Their cause remains unresolved. Backend freeze and
+v0.5 remain HOLD.
 
 ## Runtime and audio
 
@@ -54,10 +55,8 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   reset reuses the immutable row resolver. Finite batches retain musical state
   across orders and finish at the existing C-owned song/tail boundary. The
   [cold-start contract](design/ordinary-cold-start-continuation.md) uses approved
-  version 2 scoped diagnostic IDs; full-plan/offline IDs and source births remain
-  unchanged. This bounded repair is CLOSED on the PR branch after local control
-  and ordinary Debug/Release workflow qualification. Acceptance requires green
-  final submitted-head CI and Gregory's physical review/merge. SONG TIME uses an
+  version 2 scoped diagnostic IDs and preserves full-plan/offline IDs and source
+  births. The bounded repair is CLOSED through merged #552. SONG TIME uses an
   independent asynchronous timing-only traversal after Open and editable timing
   changes; finite totals do not depend on Play or a mixer plan. Cyclic, malformed,
   guarded or absent content remains unknown. Exact live rows/ticks still use C.
@@ -73,13 +72,8 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   One active batch and at most one preparing/ready successor share the existing
   preparation worker. Numeric event/source IDs retain their existing meanings.
   The [bounded continuation contract](design/user-pattern-loop-continuation.md)
-  is CLOSED on this PR branch; implementation and local suite qualification are
-  complete. The mixed resource profile is provisionally authorized for PR/native
-  CI only. Acceptance requires green final submitted-head native arm64
-  ASan/Release CI (Codex) and Gregory's Loop-on composition/listening review and
-  merge. Low-end-memory qualification and Phase 2 release gates remain OPEN.
-  ADR 015 remains PROPOSED. The focused ordinary cold-start contract does not
-  accept that broader architecture or waive its release gates.
+  is CLOSED. The larger resource design in ADR 015 remains PROPOSED. Its 8 GiB
+  study remains deferred and Phase 2 release gates remain open.
 - Compatible editable Loop revisions coalesce and enter at the first safe
   eligible natural boundary under measured readiness/fallback guards, retaining
   actual executed state. Native acknowledgement owns the admitted revision;
@@ -111,7 +105,9 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   share one immutable control snapshot. Each occurrence keeps its position and
   diagnostic ordinal. The first empty cell after a writer captures the post-tick
   state. Full diagnostic inspection resolves empty-cell details from their
-  coordinates; exceptional details retain their complete recorded values.
+  coordinates. Exceptional details retain their complete recorded values.
+  B9 qualifies this retained storage under #575. Whole-process retained memory
+  and peak construction costs remain separate release-audit measurements.
 - Runtime full row captures retire after semantic construction and before event
   materialization/sorting; ordinal ownership survives. Inspection callers can
   deliberately retain full captures. Construction polls cancellation within row,
@@ -143,9 +139,7 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   F00 preserves positive speed/BPM and continues finite/bounded traversal under
   the [intentional safe policy](xm-effect-support.md#intentional-f00-safe-zero-speed-policy).
   Raw cells remain intact; a later F00 cannot supersede nonzero writers. Bounded
-  tests/docs codification is CLOSED on this branch after local Debug/optimized
-  qualification; submitted-head ordinary/native CI and Gregory's review/merge
-  remain acceptance gates.
+  tests/docs codification is CLOSED through merged #572.
 - Regular `1xx`/`2xx` directional memory is admitted by executed nonzero ticks.
   Effective speed-1 rows neither seed nor replace it; `100`/`200` replay only
   admitted history. Linear and Amiga `1xx`/`2xx` share this admission rule.
@@ -324,9 +318,8 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   note-only segment carry remains separate. That policy is CLOSED through #564.
   [Before-first volume Lxx](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx)
   intentionally holds the first value and reaches its authored point/slope.
-  Its bounded codification is CLOSED on this PR branch, pending submitted-head
-  normal/native CI and Gregory's review/merge. Integrated resource/release
-  qualification remains OPEN; no exception transfers.
+  Its bounded codification is CLOSED through merged #565. Integrated resource
+  and release qualification remain open.
   Non-retriggering resets use a 5 ms transition from current audible output
   through that same state. Ordinary instrument-only cells restore the last
   selected declared header's cached volume/pan and reset channel semantics;
@@ -341,10 +334,10 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   sounding instrument's raw volume-sustain flag is set, including disabled volume
   envelopes. The bounded G07 Lxx panning-envelope positioning contract is closed
   with automated controls and maintainer-reported Xcode/listening acceptance.
-  Manager-approved [logical pan release](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release)
-  preserves sustain on release and resumes its tail next tick, intentionally
-  unlike FT2's stale value. Codification qualification, specific-pair listening
-  and merge acceptance remain pending; broader onset/output obligations stay open.
+  The [logical pan release policy](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release)
+  preserves sustain on release and resumes its tail next tick. The bounded
+  intentional difference is accepted through merged #563. Broader onset/output
+  obligations stay open.
 - Offline C-mixer render/export is the deterministic comparison context. Runtime
   capture and smoke checks validate the app host and delivery path; they do not
   create a second playback authority.
@@ -468,9 +461,7 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   free capacity before an atomic 256-source group; a concurrent 257-source group
   fails visibly. The 256/4096 native limits and 8 MiB selector budget remain.
   High variable process RSS remains unresolved despite measured reusable VM
-  pages, owned by the post-G41 planning/memory audit. The bounded #516 live-entry
-  contract has completed local qualification; submitted-head native CI and
-  Gregory's Loop-on review/merge remain required.
+  pages, owned by the post-G41 planning/memory audit.
 - G35 ordinary EEx is CLOSED for the bounded post-merge contract: last-channel
   delay (including EE0 cancellation) holds `(x+1)*S` actual ticks at effective
   same-row Fxx speed/BPM. Cells and fine/reset entry execute once; later elapsed
@@ -510,12 +501,9 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   extended decimal D64...D99 and one-pass song-end behavior retain their safe
   documented scope; long patterns remain supported. See
   [the boundary policy](xm-effect-support.md#bounded-g38b-pattern-local-loop-and-traversal-policy).
-  G37 cold live entry is CLOSED on this PR branch for the bounded
+  G37 cold live entry is CLOSED for the bounded
   [#516 contract](design/user-pattern-loop-continuation.md), preserving G38B's
-  current-pattern anchor/counters and implicit row 0. Acceptance still requires
-  submitted-head native arm64 CI (Codex) and Gregory's Loop-on review/merge. The integrated planning,
-  memory/performance, CI, offline/runtime-safety and cross-family release audits
-  remain OPEN before backend freeze.
+  current-pattern anchor/counters and implicit row 0.
 - G39A is CLOSED for the qualified bounded post-merge ramp-tremolo phase
   contract: every invocation consumes canonical vibrato phase, including Bx
   history, ordered Bx/4xy/6xy and within-row Bx/7xy crossings through EEx.
@@ -557,10 +545,8 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   The planning margin is 2.371 ms and high-tail samples remain; no guaranteed
   sub-second operation is claimed. The bounded G39 in-song contract is CLOSED
   after merged-source acceptance and successful native arm64 CI, including the
-  actual canonical Debug prewarm regression. Post-song host/offline
-  tail parity remains OPEN; bounded live cold entry and explicit user Loop are
-  locally qualified under #516, with submitted-head native CI and maintainer acceptance required. G41 integration retains
-  its own boundary.
+  actual canonical Debug prewarm regression. The roadmap owns the post-song
+  tail and integrated G41 boundaries.
 - G40's bounded opt-in FT2 static pan law is CLOSED through merged
   [PR #533](https://github.com/syncomm/voodootrackerx/pull/533). FT2 final evaluation recovers all 256
   header/8xx bytes and the 16 Cx positions for the C-owned immutable Q16 table,
@@ -571,11 +557,9 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   fields and original expectations preserved. Full Xcode Debug, SwiftPM
   Debug/Release, optimized app build and original paired median gates pass.
   See the [bounded qualification](ft2-xm-closure-matrix.md#g40-bounded-opt-in-ft2-static-pan-law).
-  G06/G07 retain intentional extreme output-wrap and logical sustain/release
-  differences; the latter's codification acceptance and post-song host tails
-  remain pending. Ordinary Xcode Release tests need a future independent
-  optimized-test-instrumentation policy; the supported fault-injection suite
-  runs in Debug, without exposing those hooks in the Release product.
+  G06/G07 retain their intentional extreme output-wrap and logical
+  sustain/release differences. The [native admission suite](native-qualification.md)
+  uses a separate optimized test build for coverage that needs DEBUG hooks.
 - G41's bounded integrated in-song sample lifecycle is CLOSED without a
   production change. Offset admission/memory/refused retirement (G41B) and shared
   C cursor/Swift continuation (G41C) compose with natural completion, E90/E9/Rxy,
@@ -584,10 +568,8 @@ for maintainer disposition. Backend freeze and v0.5 remain HOLD.
   exclusive new-offset admission remain unchanged. The
   [integrated evidence and limits](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
   distinguish fresh conformance probes from 56 historical-only controls and
-  historical performance/host evidence. Ordinary submitted-head CI and Gregory's
-  review/merge remain acceptance gates under the existing native workload policy.
-  Post-song tails, broader runtime/offline parity and final backend/release
-  qualification remain OPEN.
+  historical performance/host evidence. Broader runtime/offline parity and
+  final backend/release qualification remain OPEN.
 - Editor audition uses a persistent preview stream isolated from song playback.
   Audible release and replacement use a bounded 2 ms stereo transition.
   The next note attacks in the first eligible callback. Context invalidation
@@ -668,18 +650,16 @@ and normalization details.
   Ordinary routing now refuses that unavailable route without normalizing the
   input or acquiring a mapped-empty cut of a prior voice. The bounded ordinary
   [Policy B correction](xm-effect-support.md#absent-keymap-compatibility-gap) is
-  CLOSED on this branch after local qualification; acceptance requires submitted
-  native CI and Gregory's review/merge. No read-only fallback exception is
-  approved. The bounded `VTX-J-002` Clear Song Data admission contract is CLOSED:
-  a retained nil-map/PCM instrument blocks the whole loaded bridge at availability,
+  CLOSED through merged #559. Approved routing requires the exact map in this
+  case. The bounded `VTX-J-002` Clear Song Data admission contract is CLOSED.
+  A retained nil-map/PCM instrument blocks the whole loaded bridge at availability,
   confirmation and factory boundaries. Exact sparse palettes and retained neutral
   instruments remain supported. The bounded `VTX-XM-WRITER-NILMAP1` writer
-  serialization safety contract is CLOSED on this branch after local
-  qualification: independent nil-map/PCM inputs receive a typed instrument-specific
+  serialization safety contract is CLOSED through merged #561. Independent
+  nil-map/PCM inputs receive a typed instrument-specific
   preflight refusal before atomic export. Neutral sampleless nil maps and exact
-  dense/sparse output remain supported. Submitted-head native CI and Gregory's
-  review/merge remain acceptance gates; this closes only
-  [writer serialization safety](design/editable-document-save-export-model.md#export-xm).
+  dense/sparse output remain supported under the
+  [writer serialization contract](design/editable-document-save-export-model.md#export-xm).
 - Sample import accepts the currently supported WAV/WAVE, AIFF/AIF, AIFC, and
   native FLAC subset through one validation/decode/normalization path. A
   successful import owns canonical mono 16-bit PCM in the document, retains no
@@ -693,6 +673,9 @@ and normalization details.
 
 - The tracker highlight row is static; the gutter and pattern body share the
   viewport slot model and rendered row geometry.
+- The [XM effect field](tracker-behavior-spec.md#effect-column-display) uses
+  `0`–`9`, `A`–`F`, `G/H/K/L/P/R/T/X`, or `?` with the original parameter.
+  The empty `00/00` field displays `...`.
 - For stopped editable documents, `BlankTrackerDocument.currentPosition` and
   `currentPatternIndex` are the song/order navigation authority shared by the
   main window and Song / Order editor. Empty allocated patterns remain visible
@@ -711,7 +694,8 @@ and normalization details.
   navigation and display-text selection work; structured pattern clipboard
   menu actions remain disabled.
 - Pattern New/Duplicate/Clear/assignment and order Insert/Delete/Duplicate/Move/
-  PTN-step work. Editable Loop cell edits publish the changed pattern through
+  PTN-step work. Shipped content actions share the [ADR 010](decisions/010-whole-document-edit-undo.md)
+  history through #581. Editable Loop cell edits publish the changed pattern through
   the existing refresh channel. The current pass retains its source until an
   eligible boundary, newer requests coalesce, and Stop cancels pending refresh.
 - Meaningful editable work is confirmed before New or Open replacement. Clear
@@ -728,6 +712,9 @@ and normalization details.
   archive candidates remain standalone, as do cross-family local corpus
   orchestration, `mc_dump`, `vtx_render_bounded_xm`, fixture generation,
   benchmarking, hygiene, privacy, golden, and release-packaging helpers.
+- The [local corpus inventory](diagnostic-tools.md#regenerable-corpus-inventory)
+  selects candidates by stored effect forms and module traits. It reports
+  listed-order counts and leaves actual execution and admission to runtime evidence.
 - `docs/diagnostic-tools.md` owns detailed command and helper boundaries. No
   archive or deletion work is required for consolidation to remain complete.
 

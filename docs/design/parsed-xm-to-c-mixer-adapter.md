@@ -104,8 +104,8 @@ finetune is clamped to the signed XM byte range before this calculation. Amiga
 table behavior is not implemented; non-linear songs are reported as a deferred
 Amiga-table path and use a neutral step fallback. The bounded adapter handles a
 small set of regular effect-column cases. Minimal `Fxx` timing support treats
-`F01...F1F` as speed changes, `F20...FFF` as represented by byte parameters
-`0x20...0xFF` as BPM changes, and `F00` as an ignored no-op. Nonzero changes
+parameters `01`–`1F` as speed changes, parameters `20`–`FF` as BPM changes,
+and `F00` as an ignored no-op. Nonzero changes
 govern their command row from tick zero, including all row events. The last nonzero speed and BPM writers win independently in channel
 order; F00 cannot supersede either. See the
 [safe F00 policy](../xm-effect-support.md#intentional-f00-safe-zero-speed-policy).
@@ -472,7 +472,7 @@ The current adapter does not:
 | Playback model field | Synthetic/mixer target | First adapter behavior | Deferred behavior |
 | --- | --- | --- | --- |
 | `PlaybackSong.initialTiming.speed` | Swift timing plan and initial `SyntheticTrackerTimingConfig.speed` | Use as the initial bounded speed; `F01...F1F` updates speed for following rows. | Full tick-level speed semantics later. |
-| `PlaybackSong.initialTiming.bpm` | Swift timing plan and initial `SyntheticTrackerTimingConfig.bpm` | Use as the initial bounded BPM; `F20...FFF` as byte parameters `0x20...0xFF` updates BPM for following rows. | Full tempo/BPM effect parity later. |
+| `PlaybackSong.initialTiming.bpm` | Swift timing plan and initial `SyntheticTrackerTimingConfig.bpm` | Use as the initial bounded BPM. `Fxx` with byte parameters `20`–`FF` updates BPM. | Full tempo/BPM effect parity later. |
 | `PlaybackSong.usesLinearFrequencyTable` | Adapter diagnostics and pitch-step status | Preserve in diagnostics. Linear songs use explicit XM linear-period to frequency to sample-step conversion. Non-linear songs report Amiga-table behavior as deferred and use a neutral step fallback. | Full Amiga period/frequency behavior later. |
 | `PlaybackSong.orders` | Bounded flattened synthetic row timeline | Traverse one order or explicit bounded order range in Swift. | Full song traversal, restart behavior, `Bxx`, and `Dxx` later. |
 | `PlaybackOrderEntry.patternIndex` | Pattern selection | Resolve each included order to `PlaybackPattern`. Skip or fail safely on missing patterns. | Effect-driven position changes later. |

@@ -197,6 +197,23 @@ Cursor must never be clipped at viewport edges.
 
 ---
 
+# Effect column display
+
+Each XM effect field has one command character and two uppercase hexadecimal
+parameter digits. The empty `00/00` cell displays `...`. Classic commands use
+`0`–`9` and `A`–`F`. The recognized higher raw effect bytes are `10` → `G`,
+`11` → `H`, `14` → `K`, `15` → `L`, `19` → `P`, `1B` → `R`, `1D` → `T`,
+and `21` → `X`, with byte values written here in hexadecimal. Other high bytes
+display `?` and their unchanged parameter, such as `?AB` for raw `12/AB`.
+
+Loaded XM and editable patterns share the same formatter. Zero forms such as
+`K00` and `T00` and the original `E`/`X` parameter nibbles remain visible. An
+`X` label identifies raw byte `21`. The [playback support table](xm-effect-support.md#effect-column-commands)
+limits extra-fine portamento to `X1x` and `X2x`. Unsupported subcommands such as
+`X50` display their raw family and parameter.
+
+---
+
 # Horizontal Scrolling
 
 Horizontal scrolling moves channel columns only.

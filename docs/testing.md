@@ -89,6 +89,27 @@ committed XMs. Generator/schema tests run through the Python tool-test command;
 loader/model/editable-copy/Export XM semantics run in the Swift and Xcode
 suites.
 
+### XM effect column verification
+
+`tracker-effect-labels-v1.xm` uses version 1 of the recipe in the
+[public manifest](../tests/reference-xm/source/basic-instrument-sample.manifest.json).
+Regenerate to a temporary fixture root and verify the committed binary.
+
+```bash
+vtx_fixture_dir="$(mktemp -d /private/tmp/vtx-effect-labels.XXXXXXXX)"
+python3 -B scripts/generate-synthetic-xm-fixtures.py --fixture tracker-effect-labels-v1.xm \
+  --output-dir "$vtx_fixture_dir" --write-xm --verify
+python3 -B scripts/generate-synthetic-xm-fixtures.py --fixture tracker-effect-labels-v1.xm --verify
+```
+
+Run `TrackerViewportTests` and
+`AppDocumentEditTests/testTrackerShowsDecodedXMEffectLabelsInLoadedAndEditablePatterns`
+in the app suite. For the visual check, open the fixture in the canonical Debug
+app and inspect pattern 00 rows 00–04. Look for `K00 L00 P00 R00`, then
+`T00 X10 X2F ?AB`. Row 03 includes `E9C X50 ?00 F20`. Check the cursor over
+the command and parameter and move up and down from row 00 to verify wrap and
+gutter alignment. Playback reaches Speed 03/BPM 32 and Stop restores 06/125.
+
 ## Run Core Tests
 
 ```bash

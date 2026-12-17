@@ -20,6 +20,19 @@ enum XMEffectCommandDisplay {
             return "G"
         case 0x11:
             return "H"
+        case 0x14:
+            return "K"
+        case 0x15:
+            return "L"
+        case 0x19:
+            return "P"
+        case 0x1B:
+            return "R"
+        case 0x1D:
+            return "T"
+        case 0x21:
+            // X names the raw command family. Playback implements X1x and X2x.
+            return "X"
         default:
             return nil
         }

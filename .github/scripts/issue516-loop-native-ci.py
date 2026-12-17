@@ -17,7 +17,7 @@ import tempfile
 import time
 
 # Full optimized app suite, including the warm volume-reset runtime guard.
-APP_RELEASE_COUNT = 1938
+APP_RELEASE_COUNT = 1939
 
 # Full optimized suite, including warm-reset, before-first Lxx and pure ED release.
 PACKAGE_RELEASE_COUNT = 1020

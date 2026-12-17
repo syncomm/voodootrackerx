@@ -2,16 +2,12 @@
 
 ## Status and scope
 
-**CLOSED — bounded PR contract; acceptance remains conditional.** Cold live
-entry, executed user Loop and precise C-head transport use the behavior below.
-Implementation and local suite qualification are complete. The observed mixed
-resource profile is provisionally authorized for PR submission/native CI only;
-it establishes no memory budget or whole-app improvement. Codex owns required
-green final submitted-head native arm64 ASan/Release CI. Gregory owns final
-Loop-on composition/listening review and merge acceptance. Issue #516 disposition,
-low-end-memory qualification, Phase 2/v0.5 release gates and backend freeze remain
-OPEN. ADR 015 remains **PROPOSED**. This separate focused authorization preserves
-ordinary non-Loop full-song planning and grants no new performance exception.
+**CLOSED** for the bounded cold live entry, executed user Loop, and precise
+C-head transport contract. Issue [#516](https://github.com/syncomm/voodootrackerx/issues/516)
+is closed and [#552](https://github.com/syncomm/voodootrackerx/pull/552) is merged.
+The measured mixed resource profile applies to this contract. ADR 015 remains
+**PROPOSED**, with the low-end-memory study deferred. The [roadmap](../roadmap.md)
+owns Phase 2 release qualification and backend freeze.
 
 ## Cold entry and traversal
 
@@ -152,10 +148,6 @@ replace whole-process resource evidence or the original gates.
 and [edit cutover tests](../../app/VoodooTrackerX/VoodooTrackerXTests/RuntimeLoopNativeEarlyCutoverTests.swift)
 pin this bounded contract. Original full-planning p50 gates remain 972 ms sentinel
 planning, 1,000 ms sentinel First Play and 2,333 ms registered accepted-heavy
-planning. Local suite qualification is complete. Focused source/native/PCM and
-coupled-ownership proofs do not replace required green final submitted-head
-native arm64 ASan/Release CI (Codex) or Gregory's Loop-on composition/listening
-review and merge. The mixed resource profile is provisionally accepted only for
-PR submission/native CI, without a new memory, p95, cancellation or deadline
-budget. Broader low-end-memory qualification and release gates remain OPEN;
-PR-branch bounded closure does not waive these acceptance obligations.
+planning. Focused source/native/PCM and coupled-ownership proofs qualify the
+bounded contract. The measured mixed resource profile leaves whole-process
+memory, p95, cancellation, and deadline budgets to their own qualifications.

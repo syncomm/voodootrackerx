@@ -123,6 +123,86 @@ final class AppDocumentEditTests: XCTestCase {
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
     }
 
+    func testTrackerShowsDecodedXMEffectLabelsInLoadedAndEditablePatterns() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("tests/reference-xm/generated", isDirectory: true)
+        let tracker = app.window.trackerEditorView
+        let chrome = tracker.trackerChromeOverlayView
+
+        let amigaURL = fixtures.appendingPathComponent("amiga-fine-extra-fine-finetune.xm")
+        app.delegate.loadModuleForTesting(from: amigaURL)
+        XCTAssertEqual(app.engine.song?.usesLinearFrequencyTable, false)
+        let amigaContext = LoadedModuleEditableCopyContext.loadedReadOnly(
+            metadata: try ModuleMetadataLoader().load(fromPath: amigaURL.path), playbackSong: app.engine.song,
+            selection: .default, currentPatternIndex: 0, isPlaybackActive: false
+        )
+        XCTAssertEqual(LoadedModuleEditableCopyPlanner.plan(context: amigaContext), .unavailable(.nonLinearFrequencyTable))
+        XCTAssertTrue(app.text.string.contains("... .. .. E10   ... .. .. E20   ... .. .. X10   ... .. .. X20"))
+        for _ in 0..<19 { try app.key(48) }
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.channel, 19)
+        XCTAssertGreaterThan(tracker.gridScrollView.contentView.bounds.minX, 0)
+
+        let linearURL = fixtures.appendingPathComponent("tracker-effect-labels-v1.xm")
+        let parsed = try ModuleMetadataLoader().load(fromPath: linearURL.path)
+        app.delegate.loadModuleForTesting(from: linearURL)
+        XCTAssertEqual(app.engine.song?.usesLinearFrequencyTable, true)
+        XCTAssertNil(app.delegate.editableDocumentForTesting)
+        XCTAssertFalse(app.text.isEditable)
+        let loaded = try XCTUnwrap(app.engine.song?.patternsByIndex[0])
+        XCTAssertEqual(loaded.rows[2].cells.map(\.effectType), [0x1D, 0x21, 0x21, 0x12])
+        XCTAssertEqual(loaded.rows[2].cells.map(\.effectParam), [0x00, 0x10, 0x2F, 0xAB])
+        XCTAssertEqual(loaded.rows[3].cells.map(\.effectType), [0x0E, 0x21, 0x23, 0x0F])
+        XCTAssertEqual(loaded.rows[3].cells.map(\.effectParam), [0x9C, 0x50, 0x00, 0x20])
+
+        let openingRows = [
+            "C-4 01 30 G40   E-4 01 50 H00   ... .. .. F03   ... .. .. ...",
+            "... .. .. K00   ... .. .. L00   ... .. .. P00   ... .. .. R00",
+            "... .. .. T00   ... .. .. X10   ... .. .. X2F   ... .. .. ?AB",
+            "... .. .. E9C   ... .. .. X50   ... .. .. ?00   ... .. .. F20",
+            "... .. .. ?5A   ... .. .. ...   ... .. .. ...   ... .. .. ...",
+        ].map { "    " + $0 }
+        let state = try XCTUnwrap(chrome.viewportState)
+        let lines = app.text.string.components(separatedBy: "\n")
+        XCTAssertTrue(chrome.rowEntries.prefix(state.anchorRowIndex).allSatisfy { $0.rowIndex == nil })
+        XCTAssertEqual(Array(lines.dropFirst(state.anchorRowIndex).prefix(openingRows.count)), openingRows)
+        XCTAssertEqual(lines[state.anchorRowIndex].utf16.count, 65)
+        let rowZero = try XCTUnwrap(chrome.rowEntries.first { $0.rowIndex == 0 })
+        try app.key(126)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 15)
+        let lastRow = try XCTUnwrap(chrome.rowEntries.first { $0.rowIndex == 15 })
+        XCTAssertEqual(lastRow.rect.midY, rowZero.rect.midY, accuracy: 0.5)
+        XCTAssertTrue(chrome.rowEntries.suffix(from: state.anchorRowIndex + 1).allSatisfy { $0.rowIndex == nil })
+        try app.key(125)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 0)
+
+        for _ in 0..<2 { try app.key(125) }
+        for _ in 0..<3 { try app.key(124) }
+        let command = try XCTUnwrap(app.text.activeFieldRange)
+        let rendered = app.text.string as NSString
+        XCTAssertEqual(rendered.substring(with: command), "T")
+        XCTAssertEqual(app.text.textStorage?.attribute(.backgroundColor, at: command.location, effectiveRange: nil) as? NSColor,
+                       app.text.theme.rowHighlight)
+        try app.key(124)
+        XCTAssertEqual(rendered.substring(with: try XCTUnwrap(app.text.activeFieldRange)), "00")
+
+        let revision = app.delegate.contentRevisionForTesting
+        app.controls.editModeButton.performClick(nil)
+        try app.key(51)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertEqual(app.engine.song?.patternsByIndex[0], loaded)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+
+        try app.send(ApplicationMenuBuilder.Actions.makeEditableCopy)
+        XCTAssertEqual(try app.document().patterns, parsed.xmPatterns)
+        try app.key(115)
+        let copyState = try XCTUnwrap(chrome.viewportState)
+        let copyLines = app.text.string.components(separatedBy: "\n")
+        XCTAssertEqual(Array(copyLines.dropFirst(copyState.anchorRowIndex).prefix(openingRows.count)), openingRows)
+    }
+
     func testStoppedTimingFieldsCommitOnlyDeliberateValidEdits() throws {
         let app = try AppEditHarness()
         defer { app.close() }

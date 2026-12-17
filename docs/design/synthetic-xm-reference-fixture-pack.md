@@ -133,7 +133,8 @@ Start with focused fixtures that each prove one behavior class:
   envelopes, fadeout, and autovibrato preservation.
 - `fxx-timing.xm`: isolated current-row speed/BPM timing, mixed transitions,
   and same-row channel precedence. One 16-row pattern retriggers alternating
-  C-4/E-4 around F03/F06/F1F/F20/F7D/F96/FFF commands with a sustained looped
+  C-4/E-4 around Fxx commands with parameters `03`, `06`, `1F`, `20`, `7D`, `96`,
+  and `FF`, using a sustained looped
   sine; a second channel supplies timing-only conflict and mixed-category cells.
   The manifest pins its 1,252-byte XM and deterministic PCM hashes. It supports
   runtime/offline timing regression and local ft2-clone comparison only.

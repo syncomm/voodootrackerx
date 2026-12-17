@@ -272,7 +272,7 @@ For focused Fxx comparison, use
 interpolation, volume ramping on, amplification 10, master volume 256, and
 **Precise BPM on**. Precise BPM retains fractional tick frames like VTX;
 disabling it rounds each tick and can accumulate a separate quantization
-difference at `FFF`. The one-pass VTX plan ends at frame 210461 before any tail.
+difference at the `FF` tempo parameter. The one-pass VTX plan ends at frame 210461 before any tail.
 Compare row/note boundaries as well as waveform metrics; Fxx changes both
 command-row duration and all subsequent absolute event frames.
 The reference rule follows ft2-clone's

@@ -211,9 +211,10 @@ class NativeAppReleaseCountTests(unittest.TestCase):
             "AppDocumentEditTests/testTimingFieldsFollowRenderedFxxAndHeldRowsInLinearAndAmiga",
             "AppDocumentEditTests/testTrackerAndSongOrderActionsShareOneChronologicalHistory",
             "AppDocumentEditTests/testTrackerNoOpsAndNavigationPreserveRedoAndTwentyLevelBound",
+            "AppDocumentEditTests/testTrackerShowsDecodedXMEffectLabelsInLoadedAndEditablePatterns",
             "LoopEngineLifecycleTests/testTimingPublicationRejectsAHeadSupersededByFollowObservers",
         ]
-        self.summary = dict(totalTestCount=1938, passedTests=1938, failedTests=0,
+        self.summary = dict(totalTestCount=1939, passedTests=1939, failedTests=0,
                             skippedTests=0, expectedFailures=0)
         self.tests = {"devices": [{"architecture": "arm64"}], "testNodes": [
             {"nodeType": "Test Case", "result": "Passed", "nodeIdentifier": case + "()"}
@@ -226,14 +227,14 @@ class NativeAppReleaseCountTests(unittest.TestCase):
             return HELPER.result_cases(self.root / "release-app.xcresult", HELPER.APP_RELEASE_COUNT, self.cases)
 
     def test_full_count_includes_admission_keymap_pan_q8_and_logical_release(self):
-        self.assertEqual(HELPER.APP_RELEASE_COUNT, 1938)
+        self.assertEqual(HELPER.APP_RELEASE_COUNT, 1939)
         self.assertEqual(self.validate(self.summary, self.tests), self.cases)
 
     def test_missing_duplicate_failed_skipped_unexpected_and_non_native_cases_fail_closed(self):
         invalid = []
         for missing in [1, 2, 3, 7, 9]:
             summary, tests = copy.deepcopy(self.summary), copy.deepcopy(self.tests)
-            summary.update(totalTestCount=1938 - missing, passedTests=1938 - missing)
+            summary.update(totalTestCount=1939 - missing, passedTests=1939 - missing)
             tests["testNodes"] = tests["testNodes"][:-missing]
             invalid.append((summary, tests))
         duplicate = copy.deepcopy(self.tests)

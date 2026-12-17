@@ -20,9 +20,9 @@ while their remaining scope waits its turn.
 | Phase / milestone | Progress | Remaining completion boundary |
 | --- | --- | --- |
 | Foundation and Phase 1 — Core Tracker | Shipped | Preserve the parser, tracker navigation, and audio foundations as later work extends them. |
-| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Close in-scope semantics/output gaps, timing and edit authority, callback safety, and the integrated gate; earn the freeze. |
+| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Complete the Wave C compatibility audit, integrated release qualification, and maintainer freeze decision. |
 | Native editable Amiga mode | Deferred until Phase 2 closes | Decide the document/writer/UI compatibility scope; delivery requires an approved contract without silent conversion. |
-| Phase 3 — Pattern and Song Editing | Composition and live-loop editing shipped; narrow editor gaps deferred | Direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment; resolve edit/Undo authority without reopening arrangement or loop playback. |
+| Phase 3 — Pattern and Song Editing | Composition, canonical Undo, and live-loop editing shipped; narrow editor gaps deferred | Direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
 | Phase 4 — Instruments, Samples and Interchange | Creation/import, essential metadata and sample lifecycle shipped; editor/interchange remainder deferred | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
 | Owned-path persistence and export | XM/audio export shipped; Save / Save As deferred | Approve explicit editable ownership and a tested save/reopen lifecycle; scope advanced export separately. |
 | Standalone MIDI | Later pre-v1 product milestone, after Phase 2 | Approve a bounded standalone MIDI v1 contract, implement it, and verify it before Beta/v1; AU-host MIDI remains post-v1 under ADR 011. |
@@ -75,8 +75,8 @@ bounded contracts; they do not establish full command or audible parity.
 - Bounded G07 Lxx panning-envelope positioning is closed under the raw
   volume-sustain flag, preserving volume Lxx and G06. Bounded G40 is closed;
   [logical pan release](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release)
-  is an approved intentional difference, with codification qualification,
-  specific-pair listening and merge acceptance pending. Release remains HOLD.
+  is an intentional difference accepted through merged #563. Broader
+  pan-envelope parity and release qualification remain open.
 - Bounded G31 volume Q8 arithmetic is closed with direct/carried and both-rate
   delivery/reference/performance verification. Bounded volume-Lxx loop/end
   positioning is closed by PR #538 and its specific performance exception.
@@ -85,9 +85,8 @@ bounded contracts; they do not establish full command or audible parity.
   preserves VTX's first-value reset and is CLOSED through merged #564.
   The independently accepted [before-first Lxx policy](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx)
   preserves first-value holding and authored point/slope arrival; bounded
-  codification is CLOSED on this PR branch, with submitted-head normal/native CI
-  and Gregory's review/merge required. Integrated resource/release gates stay OPEN;
-  no earlier performance exception transfers.
+  codification is CLOSED through merged #565. Integrated resource and release
+  gates stay open under their own thresholds.
 - Instrument-only default restoration and ordinary note-only exact-keymap
   routing/state carry are implemented without fabricated sources or fallback.
 - G01 sample-header/channel-volume ownership consumes song output once.
@@ -170,58 +169,54 @@ bounded contracts; they do not establish full command or audible parity.
   is **CLOSED** through [#579](https://github.com/syncomm/voodootrackerx/pull/579)
   with maintainer listening acceptance of the 2 ms residual and immediate
   incoming attack.
+- Bounded Wave A release precedence, retained scalar publication, G41 lifecycle,
+  and post-song tail repair are closed in their accepted scopes. The precedence
+  parent stays PARTIAL for the unavailable historical EE2 input provenance and
+  integrated qualification, owned by Gregory with Codex execution. The
+  [#574 performance exception](design/xm-reset-output-ramp.md#c14-integration-only-performance-exception)
+  expired at merge. Retain the exact [102-coordinate one-LSB study exception](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
+  and existing accumulation order through Wave C.
+- B9 empty-cell storage is **CLOSED** through [#575](https://github.com/syncomm/voodootrackerx/pull/575).
+  Retained planner storage for that component, whole-process retained memory,
+  and construction peaks are separate measures. Physical 8 GiB desktop
+  qualification remains deferred under proposed [ADR 015](decisions/015-playback-planning-history-resource-budgets.md).
+- B11 canonical edit and Undo authority is **CLOSED** through [#581](https://github.com/syncomm/voodootrackerx/pull/581).
+  Shipped content actions and eligible active editable Loop cell edits share
+  the [ADR 010 history](decisions/010-whole-document-edit-undo.md). Undo and Redo
+  run while stopped.
+- B12 [live Speed/BPM and stopped timing authority](tracker-behavior-spec.md#speed-and-bpm)
+  is **CLOSED** through [#582](https://github.com/syncomm/voodootrackerx/pull/582).
+  Gregory verified stopped edits, live readouts across multiple XMs, Stop
+  restoration, note entry, and Undo/Redo.
+- B13 is **CLOSED** for [supported effect letters](tracker-behavior-spec.md#effect-column-display)
+  and [local candidate prioritization](diagnostic-tools.md#regenerable-corpus-inventory).
+  Existing inventory filters cover the needed command forms and module traits.
+  Qualified maintainer merge closes the targeted Wave B engineering work.
 
 ### Outstanding milestones
 
-- Bounded pure/decorated note97+EDx release and ordinary retained scalar publication
-  are CLOSED. [Manual physical native admission](native-qualification.md) is the
-  primary full native PR gate, with one campaign approval and verified discovery.
-  Ordinary hosted CI, ROWSTACK1, the strict Markdown exception and the reviewed
-  decoder scope follow the [workload policy](design/native-ci-workload-recommendation.md).
-  Hosted native retains weekly and explicit-SHA manual runs.
-  Existing submitted-head native requirements use this gate; other release gates
-  remain separate.
-  Masked-zero Kxx Policy A and [F00 safe timing](xm-effect-support.md#intentional-f00-safe-zero-speed-policy)
-  are accepted through merged #571/#572. The precedence parent stays PARTIAL for
-  unavailable historical EE2 input provenance and integrated cross-family qualification, owned by Gregory
-  with Codex execution under a separate contract. Bounded integrated G41 is CLOSED.
-  The bounded [post-song tail repair](design/xm-reset-output-ramp.md#finite-post-song-envelope-targets)
-  is CLOSED through merged #574. Its [one-PR performance exception](design/xm-reset-output-ramp.md#c14-integration-only-performance-exception)
-  expired at merge. The bounded B9 empty-cell storage contract is CLOSED on this
-  branch. Full-plan events and diagnostic values retain their identity. The 972 ms sentinel
-  planning, 1,000 ms first Play API and 2,333 ms heavy planning p50 gates apply
-  on this PR and again on the exact integrated release candidate.
-  Remaining hardening, composition readiness and the comprehensive cross-family
-  audit/integrated release qualification follow. Retain the exact
-  [102-coordinate one-LSB study exception](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
-  and existing accumulation order through Wave C. Gregory owns acceptance of
-  broader host/offline mode and rate evidence in the final audit, with Codex
-  execution. A5 coverage belongs to that audit.
-  These gates precede an immutable candidate/tag; release/freeze stay HOLD.
-- B11 canonical edit and Undo authority is **CLOSED** for shipped editable
-  content routes. Active editable Loop cell edits use the same history, with
-  stopped-only Undo and Redo. Acceptance requires submitted-head qualification
-  and Gregory's physical review and merge. [ADR 010](decisions/010-whole-document-edit-undo.md)
-- Close remaining evidence-backed FT2/XM commands and cross-cutting output,
+- After B13 merges, obtain separate authorization for the controlled Tartarus
+  macOS and Command Line Tools update and profile revalidation before Wave C.
+  [Manual physical native admission](native-qualification.md) remains the
+  full native PR gate. Ordinary hosted CI, ROWSTACK1, and reduced scopes
+  follow the [workload policy](design/native-ci-workload-recommendation.md).
+- In Wave C, audit remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
   Closed G40/G41 scopes remain distinct from remaining E-command,
   volume-column and loaded-Amiga pitch coverage obligations.
   Pan-envelope arithmetic/clock quirks, interactions beyond closed bounded
   G02/G03/G04/G05/G32/G33/G34/G35/G36,
   and remaining envelope/pitch arithmetic must be resolved or explicitly
-  justified within that same compatibility target.
-- Reconcile absent-keymap implementation/compatibility with [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
-  before backend freeze, with bridge/writer admission decisions separately owned.
-- B12 live Speed/BPM and stopped timing authority is **CLOSED** for the
-  [control panel](tracker-behavior-spec.md#speed-and-bpm). Effective timing
-  follows the admitted playback head. Stopped edits share canonical Undo,
-  Song Time refresh and prepared playback validation. Submitted-head
-  qualification and Gregory's hands-on acceptance and merge are required.
-- B13 delivers supported effect-letter display and addresses the targeted
-  private-corpus metadata gap using explicit local inputs and public-safe
-  reporting. The controlled Tartarus update and Wave C follow.
-- Rerun the final closure matrix and pass the composition, playback, listening,
-  and performance release gate; then establish the effects/backend freeze.
+  justified within the v1 scope. Audit remaining routing cases against
+  [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b).
+  Merged #559 closes the ordinary absent-map correction and #560/#561 close
+  the bounded bridge and writer admission safeguards.
+- Qualify the integrated candidate through the closure matrix, A5 mode/rate
+  coverage, and original composition, Loop/edit/Undo, export/reopen, and
+  listening workflows. The 972 ms sentinel planning, 1,000 ms First Play API,
+  and 2,333 ms heavy planning p50 gates apply to the exact integrated candidate.
+  Qualify the optimized universal Intel/arm64 product and distribution path.
+  Gregory owns release and backend-freeze acceptance. Both remain HOLD.
 
 The bounded G38 traversal and G39 in-song 4xy/6xy/7xy/Bx interaction contracts
 are CLOSED. G39's six-family merged-source acceptance preserves G39A/B/D/E/F,
@@ -244,15 +239,8 @@ retain 56 historical-only controls. Its original native/host and performance
 qualification remains credited within that scope.
 The [integrated G41 sample lifecycle](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
 is **CLOSED** after focused existing regressions and independent conformance
-probes, without production changes or another corpus census. Ordinary exact-head
-CI including ROWSTACK1, the existing native scope policy and Gregory's review/merge
-govern this documentation submission. Unavailable historical controls remain
-NOT RERUN. Gregory retains final cross-family discovery and release acceptance.
-The bounded post-song host/offline tail decision shipped through #574. Physical
-8 GiB desktop qualification is UNTESTED. Proposed ADR 015 retains that future
-scalability study separately from the v0.5 release gates.
-The registered planning gates, callback real-time safety, effect labels,
-and cross-family pre-freeze qualification retain their existing owners.
+probes. Unavailable historical controls remain NOT RERUN. Gregory retains
+final cross-family discovery and release acceptance.
 
 Ordinary optimized Xcode Release test-bundle instrumentation remains a separate
 future build/test policy question: current fault-injection coverage intentionally
@@ -288,8 +276,8 @@ on physical Apple silicon with the built-in output route.
 
 The physical result covers the approved procedure. The historical virtual-driver
 interleaving and exclusive cause of the hosted stalls remain unresolved.
-[Issue #566](https://github.com/syncomm/voodootrackerx/issues/566) remains open for
-maintainer disposition of hosted monitoring. Backend freeze and v0.5 remain HOLD.
+[Issue #566](https://github.com/syncomm/voodootrackerx/issues/566) remains open
+for nonblocking hosted monitoring. Backend freeze and v0.5 remain HOLD.
 
 ### Current target / exit gate
 
@@ -306,11 +294,8 @@ same fixture as the primary FT2 comparison, with other renderers for
 triangulation. Private evidence can prioritize work but cannot become a
 committed test or release dependency. See [audio-comparison.md](audio-comparison.md).
 
-Exit requires closure of all outstanding milestones above, including the
-metadata/tooling work, timing/edit authority, callback-safety verification,
-and final integrated gate. Semantic/output closure precedes callback hardening;
-both precede the freeze and later product phases. Effects, DSP, host, real-time
-safety, and editor contracts remain separate PRs.
+Exit requires the Wave C compatibility and integrated qualification milestones
+above. Effects, DSP, host, real-time safety, and editor contracts remain separate PRs.
 
 The cross-family planning/performance/memory audit still owns wider resource
 work, including high variable process RSS and Q2 copied-payload pressure.
@@ -334,7 +319,7 @@ reported roughly 15+ minutes for PR #518's macOS `basic-checks` run #1065.
 Measure per-step wall time, redundant SwiftPM/Xcode tests, build-cache options,
 and focused PR checks versus full merge/release gates while preserving required
 protected coverage. Carry this alongside planning CPU/RSS, offline PCM,
-Speed/BPM UI labels and the cross-family audit; change CI in a separate contract.
+and the cross-family audit. Change CI in a separate contract.
 
 ## Next milestone — Native Editable Amiga Mode
 

@@ -20,7 +20,7 @@ while their remaining scope waits its turn.
 | Phase / milestone | Progress | Remaining completion boundary |
 | --- | --- | --- |
 | Foundation and Phase 1 — Core Tracker | Shipped | Preserve the parser, tracker navigation, and audio foundations as later work extends them. |
-| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Complete the Wave C compatibility audit, integrated release qualification, and maintainer freeze decision. |
+| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Complete C3 original composition, C4 integrated qualification, and the maintainer freeze decision. |
 | Native editable Amiga mode | Deferred until Phase 2 closes | Decide the document/writer/UI compatibility scope; delivery requires an approved contract without silent conversion. |
 | Phase 3 — Pattern and Song Editing | Composition, canonical Undo, and live-loop editing shipped; narrow editor gaps deferred | Direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
 | Phase 4 — Instruments, Samples and Interchange | Creation/import, essential metadata and sample lifecycle shipped; editor/interchange remainder deferred | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
@@ -192,30 +192,49 @@ bounded contracts; they do not establish full command or audible parity.
   and [local candidate prioritization](diagnostic-tools.md#regenerable-corpus-inventory).
   Existing inventory filters cover the needed command forms and module traits.
   Qualified maintainer merge closes the targeted Wave B engineering work.
+- The controlled Tartarus update and profile revalidation are **COMPLETE** for
+  the merged #583 product tree. macOS 27.3 (26C62), standalone CLT 27.3 and
+  selected Xcode 27.3 (27C47) were verified, with matching selected tool and SDK
+  hashes. Both unchanged physical Debug lifecycle tests passed. Fresh ordinary
+  Release processes at 44.1 and 48 kHz delivered nonzero host output and retired
+  cleanly. This targeted revalidation credits the existing #583 native seal.
+  Full integrated qualification remains outstanding. Ordinary hosted CI,
+  ROWSTACK1 and reduced scopes follow the [workload policy](design/native-ci-workload-recommendation.md)
+  and [manual physical admission](native-qualification.md).
+- **C1 bounded independent cross-family audit is COMPLETE.** The
+  [independent report](reports/v0.5.0-alpha.1-cross-family-audit.md) records
+  `VTX-C15-C1-READY-FOR-C3`, one reviewer and zero delegated agents. Four probe
+  groups and twelve public offline cases matched the independent pitch, timing,
+  window and release expectations within their stated scope. The existing Debug
+  CLI was checked by modification-time ordering without a fresh source-bound
+  build. Live host, traversal, app XCTest, export roundtrip, live edit/Undo and
+  performance qualification were outside the newly executed probes. The closure
+  matrix and routing-scope reconciliation record the bounded dispositions.
 
 ### Outstanding milestones
 
-- After B13 merges, obtain separate authorization for the controlled Tartarus
-  macOS and Command Line Tools update and profile revalidation before Wave C.
-  [Manual physical native admission](native-qualification.md) remains the
-  full native PR gate. Ordinary hosted CI, ROWSTACK1, and reduced scopes
-  follow the [workload policy](design/native-ci-workload-recommendation.md).
-- In Wave C, audit remaining evidence-backed FT2/XM commands and cross-cutting output,
+- **C3 — original composition acceptance.** Gregory creates and listens to an
+  original composition using the current source's fresh canonical Debug app,
+  including composition, playback, Loop/edit/Undo and export/reopen workflows.
+  Launch readiness alone does not qualify the musical session.
+- **C4 — integrated compatibility and release qualification.** Resolve or
+  explicitly justify remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
   Closed G40/G41 scopes remain distinct from remaining E-command,
   volume-column and loaded-Amiga pitch coverage obligations.
   Pan-envelope arithmetic/clock quirks, interactions beyond closed bounded
   G02/G03/G04/G05/G32/G33/G34/G35/G36,
   and remaining envelope/pitch arithmetic must be resolved or explicitly
-  justified within the v1 scope. Audit remaining routing cases against
+  justified within the v1 scope. Qualify remaining integrated routing cases against
   [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b).
   Merged #559 closes the ordinary absent-map correction and #560/#561 close
   the bounded bridge and writer admission safeguards.
-- Qualify the integrated candidate through the closure matrix, A5 mode/rate
-  coverage, and original composition, Loop/edit/Undo, export/reopen, and
-  listening workflows. The 972 ms sentinel planning, 1,000 ms First Play API,
-  and 2,333 ms heavy planning p50 gates apply to the exact integrated candidate.
-  Qualify the optimized universal Intel/arm64 product and distribution path.
+  Qualify the exact integrated candidate through the closure matrix, A5 mode/rate
+  matrix, actual audible/host delivery, whole-process and peak resource evidence,
+  and the unchanged 972 ms sentinel planning, 1,000 ms First Play API and
+  2,333 ms heavy planning p50 gates. Qualify the ordinary optimized universal
+  Intel/arm64 product and distribution path. Retain C3 musical acceptance as a
+  separate mandatory gate.
   Gregory owns release and backend-freeze acceptance. Both remain HOLD.
 
 The bounded G38 traversal and G39 in-song 4xy/6xy/7xy/Bx interaction contracts
@@ -294,7 +313,7 @@ same fixture as the primary FT2 comparison, with other renderers for
 triangulation. Private evidence can prioritize work but cannot become a
 committed test or release dependency. See [audio-comparison.md](audio-comparison.md).
 
-Exit requires the Wave C compatibility and integrated qualification milestones
+Exit requires the C3 composition and C4 integrated qualification milestones
 above. Effects, DSP, host, real-time safety, and editor contracts remain separate PRs.
 
 The cross-family planning/performance/memory audit still owns wider resource
@@ -565,6 +584,46 @@ Beta/v1 acceptance requires:
 
 Beta validates this integrated scope; v1 requires its release blockers to be
 closed and the final release gate to pass.
+
+## Post-v0.5 — Focused Architecture Simplification And Responsibility-Boundary Assessment
+
+After v0.5 release and backend freeze, preferably before substantial new editor
+or engine-boundary features, assess production reachability and ownership of
+legacy Swift timer/note-trigger paths, the Swift reference/spec mixer and shared
+production types, the hybrid Swift/C parser, runtime/offline event application and
+state reconstruction, and preparation, diagnostics and real-time rendering.
+Review mixed responsibilities in AppDelegate, PlaybackEngine,
+RuntimeCMixerRenderCore, PlaybackSongOfflineRender and BlankTrackerDocument where
+they cause concrete duplication, drift risk or measurable maintenance/resource
+cost. Distinguish essential complexity, independent reference/test controls and
+intentional Swift/C ownership from redundant implementation. Provide a short,
+prioritized design proposal with responsibility ownership, safe retirement or
+isolation candidates, expected benefits, dependencies, migration risk and
+behavior-preservation evidence. Use the [architecture](architecture.md) and
+[independent C1 report](reports/v0.5.0-alpha.1-cross-family-audit.md) as context.
+File length alone does not justify mechanical splitting, language migration,
+parser unification or cosmetic cleanup.
+
+### Legacy Audio Backend Retirement and AUv3 Readiness
+
+Assess any remaining AVAudioPlayerNode, AVAudioUnitVarispeed and AVAudioSourceNode
+implementation, the retired `av_audio` environment compatibility value, the
+duplicate `c_mixer`/`c_mixer_coreaudio` identities, always-true `usesRuntimeCMixer` branches,
+and the active AVAudioEngine sample-rate probe. Distinguish unreachable legacy
+implementation, intentional compatibility aliases, active functionality and
+reusable host abstraction. Favor reusable engine/session interfaces consistent
+with [ADR 011](decisions/011-post-v1-auv3-tracker-instrument-direction.md)'s shared
+headless C-compatible engine and future host-driven macOS AUv3 adapter. The
+AVAudio runtime backend remains retired. AUv3 implementation remains post-v1.
+
+This post-v0.5 work is an assessment and design proposal only. Composition work
+can continue independently. Gregory approves implementation separately. The
+backend freeze through v1 permits a change to frozen behavior or ownership only
+for a reproducible critical defect with explicit approval. Backend structural
+consolidation requiring frozen implementation changes belongs after v1 or under
+an expressly approved freeze exception. Non-backend work can be considered
+separately. Checkout, worktree, stash and evidence consolidation is a separate
+post-release housekeeping activity.
 
 ## Post-v1 Direction
 

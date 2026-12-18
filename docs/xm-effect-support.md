@@ -452,9 +452,40 @@ Quiet/zero headers remain represented; note-only volume carry and out-of-row
 admission are unchanged. [OrdinaryAbsentKeymapTests](../tests/vtx_render_bounded_xm/OrdinaryAbsentKeymapTests.swift),
 [OrdinaryMappedEmptyDispatchTests](../tests/vtx_render_bounded_xm/OrdinaryMappedEmptyDispatchTests.swift)
 and existing ordinary gain/runtime controls pin these boundaries.
-The [Clear Song Data
-and writer admission concerns](design/editable-document-save-export-model.md#export-xm)
-also remain separate decisions before claiming a coherent routing release boundary.
+The bounded Clear Song Data bridge admission is CLOSED through merged
+[#560](https://github.com/syncomm/voodootrackerx/pull/560). Availability,
+confirmation and the factory refuse the entire retained nil-map/PCM palette.
+The independent [XM writer preflight](design/editable-document-save-export-model.md#export-xm)
+is CLOSED through merged [#561](https://github.com/syncomm/voodootrackerx/pull/561).
+It refuses represented PCM with nil routing before serialization, while
+supporting neutral sampleless instruments and exact dense/sparse maps. Broader
+integrated routing and export qualification remains part of C3/C4.
+
+The C1 closeout's static source trace identifies the remaining explicit
+`.firstPlayableSample` request in
+[`PlaybackEngine.triggerAudio`](../app/VoodooTrackerX/VoodooTrackerX/PlaybackEngine.swift).
+`enter` uses it only in the legacy timer branch without adapter-plan consumption.
+The application factory selects `RuntimeCMixerAudioEngine` for every supported
+backend selection, including the retired `av_audio` compatibility value.
+`hasRuntimeAdapterEventPlan` is true for either a generated full plan or an
+installed native continuation. Full-plan Play and autoplay seek require current
+generated-plan admission. Native finite/Loop starts require the current ready
+session and successful configuration. An unavailable generation aborts Play or
+stops seek after the bounded preparation retry. Pending Play rejects cancelled or
+stale preparation. Transport reset clears consumption without invalidating a
+compatible generated plan, while source/origin changes revoke stale preparation.
+Native playback follows the C head and admission/host/continuation failures take
+the existing explicit Stop paths through
+[`RuntimeCMixerBackend`](../app/VoodooTrackerX/VoodooTrackerX/RuntimeCMixerBackend.swift).
+
+The legacy branch remains reachable with injected non-adapter outputs, and the
+explicit shared resolver policy and direct backend trigger API remain available
+to tests. Existing [resolver](../app/VoodooTrackerX/VoodooTrackerXTests/PlaybackModelTests.swift),
+[preparation and admission](../app/VoodooTrackerX/VoodooTrackerXTests/PlaybackEngineTests.swift)
+and [native lifecycle](../app/VoodooTrackerX/VoodooTrackerXTests/LoopEngineLifecycleTests.swift)
+tests cover those distinct boundaries. The legacy first-playable branch must
+never become a supported song route. The bounded static trace establishes its
+non-product scope at the audited source. Policy B grants no fallback exception.
 
 ### Note-only routing
 

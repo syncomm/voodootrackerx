@@ -198,8 +198,9 @@ comparisons qualify both frequency modes and 44.1/48 kHz, including interval-zer
 R00 overlaps faster than the 5 ms tail. Matched profile, gain and unshifted PCM16
 comparisons agree exactly for the bounded primary controls. Existing no-E9/R
 controls remain unchanged. G35 ordinary EEx remains CLOSED.
-G38A/G38B close bounded traversal policy; selected-order blocker #516 and
-post-G41 performance/CI audits remain OPEN.
+G38A/G38B close bounded traversal policy. The separate bounded live-entry
+contract under #516 is CLOSED through #552. Integrated resource and release
+qualification remains OPEN.
 
 ### Finite post-song envelope targets
 
@@ -219,10 +220,11 @@ writers precede clearing. Explicit Stop, authored cycles and explicit user Loop
 retain their existing boundaries. Tail extent participates in full-plan cache
 identity. No C DSP or callback scheduling change is involved.
 
-The bounded semantic correction is CLOSED for its implementation and local
-musical contract. Gregory reports no truly detectable listening differences.
-Integration uses the specific performance exception below and still requires
-submitted-head ordinary/native admission and Gregory's review/merge.
+The bounded semantic correction is CLOSED through merged
+[#574](https://github.com/syncomm/voodootrackerx/pull/574), including its
+ordinary/native qualification and Gregory's listening acceptance. Gregory
+reported no truly detectable listening differences. The historical performance
+exception below expired at merge.
 Independent constant-PCM expectations, selected-origin
 native boundary tests and the public release fixture cover 44.1/48 kHz and both
 pitch modes. Actual CoreAudio PCM16 agrees exactly for that release fixture,
@@ -232,9 +234,10 @@ bounded numerical difference below remains unchanged.
 
 #### C14 integration-only performance exception
 
-Gregory authorizes one-PR integration of this exact finite-tail repair while its
-registered performance qualification remains **FAIL / scoped integration
-exception**. The original protocol and thresholds are unchanged:
+Gregory authorized one-PR integration of this exact finite-tail repair with
+its registered performance result recorded as **FAIL / scoped integration
+exception**. The historical measurements used the original protocol and
+thresholds:
 
 | Registered p50, ms | Main | Tail repair | Candidate limit | Result |
 | --- | ---: | ---: | ---: | --- |
@@ -246,12 +249,12 @@ All 40 same-origin replay controls passed. Main also misses planning. The paired
 planning delta has median +27.4225 ms and range -10.095 to +111.248 ms;
 differences of medians do not establish causal attribution.
 
-This exception permits only integration of the accepted tail behavior. It grants
-no performance pass, later-PR exception, CI/native-policy relaxation or release
-waiver. Concentrated planning/performance/whole-app resource work on integrated
-main must address the existing resource backlog, including the remaining #516
-obligations. All three unchanged gates are mandatory on the final release
-candidate. Backend freeze and v0.5 remain HOLD.
+The exception expired at #574's merge. The failed measurements remain evidence
+of that repair's performance. The later planning work in merged
+[#575](https://github.com/syncomm/voodootrackerx/pull/575) restored all three
+registered median gates. Whole-process retained and peak resource evidence,
+audible/host delivery and the unchanged registered gates remain mandatory on the
+final integrated release candidate. Backend freeze and v0.5 remain HOLD.
 
 ### Bounded musical-study numerical difference
 
@@ -281,7 +284,7 @@ no direct hardware Float32 capture is claimed. Archived historical
 counts are not byte-reproduced claims because the original files are unavailable.
 Broader whole-runtime and mode/rate qualification remains **OPEN**; this narrow
 policy grants no general one-LSB allowance, fitted gain/time correction or
-universal FT2/host PCM-equality claim. G40 remains open before backend freeze.
+universal FT2/host PCM-equality claim. Bounded G40 is closed separately.
 
 This residual is separate from finite-tail closure. Retain the existing C
 summation order and exact 102-coordinate regression through Wave C. Reordering
@@ -365,18 +368,19 @@ native factors/final targets, 64-row continuation, bounded extremes and exact
 raw metadata. Public [recipe v1](../../tests/reference-xm/source/pan-envelope-q8-v1.py)
 and its reviewed hash manifest regenerate normal/carry/zero-volume controls and
 a 1.92-second original musical example. Reference artifacts remain external.
-This bounded contract is CLOSED on the branch after full local Debug/optimized
-Release, reference, public-output and actual-host qualification. Native submission
-CI and Gregory's review/merge remain acceptance gates; Phase 2/v0.5 stays HOLD.
+This bounded contract is CLOSED through merged
+[#562](https://github.com/syncomm/voodootrackerx/pull/562), with local
+Debug/optimized Release, reference, public-output and actual-host qualification.
+Phase 2/v0.5 stays HOLD.
 
 ### Intentional logical pan sustain release
 
 `VTX-PAN-SR-1B-POLICY-CODIFICATION` records the manager-approved composition-first
 decision to preserve VTX: a held enabled pan sustain keeps its position/value on
 the release tick and advances into the authored tail on the next canonical tick.
-The narrow policy's codification acceptance is pending this PR's qualification,
-maintainer listening to its specific VTX/reference pair, review and merge;
-it is not yet CLOSED. v0.5 remains HOLD.
+The narrow policy is CLOSED through merged
+[#563](https://github.com/syncomm/voodootrackerx/pull/563). Broader integrated
+pan/output qualification and v0.5 remain open.
 
 Reference observation record **PAN-SR v1** uses the pinned ft2-clone
 `87be42543dac82cf802b5bddad917bda62ace131` loader, tick dispatcher and mixer.
@@ -822,14 +826,14 @@ pins cold birth and warm seek-only command/following frames, Q8 values, audible
 targets and exact mapped source identity without fabricated triggers in both
 modes/rates. No local reference media or optional handoff is a test dependency.
 
-The bounded codification is **CLOSED on this PR branch**; acceptance requires
-green submitted-head normal/native CI and Gregory's review/merge. Production
+The bounded codification is **CLOSED** through merged
+[#565](https://github.com/syncomm/voodootrackerx/pull/565). Production
 playback, #538 loop/end positioning, #539 cold zero, #564 warm reset, G31,
 pan Q8/release and G06/G07/G40, Fxx timing, source/keymap/PCM identity, ramps,
 runtime/offline/window parity, parser/writer metadata, loaded read-only ownership,
-ADR 014 and edit/Undo authority remain unchanged. No performance, host,
-callback-safety or release gate is waived; the #554 physical arm64/cold-host
-qualification and v0.5 gates remain OPEN.
+ADR 014 and edit/Undo authority retain their contracts. The
+[roadmap](../roadmap.md#physical-idle-and-cold-start-qualification) owns the
+separate physical host disposition and integrated v0.5 gates.
 
 ## Independently measured reference
 
@@ -1046,8 +1050,9 @@ Generic 32-frame gain/pan ramps, replacement timing, onset behavior, generic
 frame envelopes, headroom policies, and explicit-trigger default-volume behavior
 retain their contracts. Managed XM factor updates use the single final-output
 state described above for ordinary and reset transitions, including instrument-only
-restoration and note-only carry. G06 uses the same output state. Pan-clock/Q8
-quirks, G40 and full FT2 mixer parity remain open; bounded G07 positioning is closed.
+restoration and note-only carry. G06 uses the same output state. Bounded G07,
+G40, normal-domain pan Q8 and logical sustain/release have their respective
+accepted contracts. Broader pan/output and FT2 mixer qualification remains open.
 
 
 ## G04 ECx retained source and quick output

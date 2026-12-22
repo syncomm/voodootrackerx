@@ -56,9 +56,13 @@ sample rate of 8,363 Hz. Loaded modules remain read-only.
 - Non-Edit-mode note-key `keyDown` may audition the selected loaded-module instrument through its note map when availability resolves to a previewable payload.
 - Blank documents without real sample payload remain preview-unavailable.
 - Repeated loaded-module note-key `keyDown` events are consumed without retriggering preview.
+- Tracker musical text routing admits ordinary note, key-off, clear and hex keys
+  without Command, Control, Option or Function modifiers. Protected chords
+  retain normal responder routing and create no edit or preview.
 - Backtick remains explicit pattern key-off entry only when editing is allowed.
 - Delete/Backspace and `.` clear note data only when editing is allowed.
-- Tracker note-key `keyUp` stops/cancels the matching active preview in both Edit and non-Edit modes.
+- Tracker note-key `keyUp` releases the admitted physical key's matching preview
+  generation in both Edit and non-Edit modes, including across modifier changes.
 - Tracker note-key `keyUp` does not write pattern data and never inserts `===`.
 - The Instrument Editor uses a window-scoped responder path only while it is key;
   text responders, modified shortcuts, navigation, and menu commands win.

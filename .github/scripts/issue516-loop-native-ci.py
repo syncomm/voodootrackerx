@@ -16,8 +16,8 @@ import subprocess
 import tempfile
 import time
 
-# Full optimized app suite, including the warm volume-reset runtime guard.
-APP_RELEASE_COUNT = 1939
+# Full optimized app suite, including three tracker modifier/preview routing regressions.
+APP_RELEASE_COUNT = 1942
 
 # Full optimized suite, including warm-reset, before-first Lxx and pure ED release.
 PACKAGE_RELEASE_COUNT = 1020

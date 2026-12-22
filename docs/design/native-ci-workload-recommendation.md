@@ -54,7 +54,7 @@ mixed scope or uncertain semantics require full admission.
 ## Physical workload and ordinary Debug coverage
 
 The native helper requires 103 app ASan / 69 package ASan /
-1,939 optimized app / 1,020 optimized package cases and four expected traps. The app
+1,942 optimized app / 1,020 optimized package cases and four expected traps. The app
 count includes the five Clear Song Data admission regressions and two additional
 writer/export keymap tests, two pan-Q8 runtime/writer cases and one logical pan
 release runtime guard and one warm volume-reset runtime guard; the package count
@@ -75,7 +75,9 @@ covering release/replacement PCM, natural completion and hard invalidation,
 and dense retrigger bounds. Live Speed/BPM adds four app cases for stopped
 transactions, exact native display, replay/export and reentrant publication.
 The tracker effect-label regression adds one app case for decoded XM display.
-Debug discovery is 1,939 app / 1,035 package without method execution. The
+Three additional app cases exercise protected tracker chords, admitted physical
+key and preview generation release, and loaded/active editable Loop routing.
+Debug discovery is 1,942 app / 1,035 package without method execution. The
 selected ASan rosters remain 103 app and 69 package cases.
 Missing/replaced new selectors and stale 994-/1,000-/1,007-/1,012-case summaries are negative
 controls alongside existing roster failures. The G31

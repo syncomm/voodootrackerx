@@ -20,7 +20,7 @@ while their remaining scope waits its turn.
 | Phase / milestone | Progress | Remaining completion boundary |
 | --- | --- | --- |
 | Foundation and Phase 1 — Core Tracker | Shipped | Preserve the parser, tracker navigation, and audio foundations as later work extends them. |
-| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Complete C3 original composition, C4 integrated qualification, and the maintainer freeze decision. |
+| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Complete C3 integrity admission, C4 integrated qualification, and the maintainer freeze decision. |
 | Native editable Amiga mode | Deferred until Phase 2 closes | Decide the document/writer/UI compatibility scope; delivery requires an approved contract without silent conversion. |
 | Phase 3 — Pattern and Song Editing | Composition, canonical Undo, and live-loop editing shipped; narrow editor gaps deferred | Direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
 | Phase 4 — Instruments, Samples and Interchange | Creation/import, essential metadata and sample lifecycle shipped; editor/interchange remainder deferred | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
@@ -211,12 +211,21 @@ bounded contracts; they do not establish full command or audible parity.
   performance qualification were outside the newly executed probes. The closure
   matrix and routing-scope reconciliation record the bounded dispositions.
 
+- **C3 original composition musical scope is COMPLETE.** Gregory affirmatively
+  accepted the A–E composition, editing, playback, audition, Undo/Redo and
+  persistence workflow on the verified product of merged #584. The
+  [C3 acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md)
+  records that evidence and the separate modified-key input finding.
+
 ### Outstanding milestones
 
-- **C3 — original composition acceptance.** Gregory creates and listens to an
-  original composition using the current source's fresh canonical Debug app,
-  including composition, playback, Loop/edit/Undo and export/reopen workflows.
-  Launch readiness alone does not qualify the musical session.
+- **C3 — input integrity admission remains HOLD.** The accepted musical scope
+  is retained. The focused tracker modifier/preview repair requires ordinary
+  hosted and ROWSTACK1 checks, full physical native admission, Gregory's
+  short actual-window keyboard confirmation, and maintainer merge. The
+  [acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md)
+  owns the finding and repair evidence. Gregory owns final C3 closure, with
+  Codex executing the bounded qualification.
 - **C4 — integrated compatibility and release qualification.** Resolve or
   explicitly justify remaining evidence-backed FT2/XM commands and cross-cutting output,
   pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
@@ -454,8 +463,9 @@ value-owned instrument/sample model.
   Same-instrument sample Duplicate, audio import/Replace, and supported
   whole-document Make Editable Copy remain shipped.
 
-Graphical range selection, drag painting, and automatic mapping remain later
-focused editor work under ADR 013. Move Up/Down sample convenience controls
+Graphical range assignment and ownership-boundary editing are prioritized in the
+[post-v0.5 composition usability scope](#post-v05-pre-v1--composition-and-performance-usability)
+under ADR 013. Move Up/Down sample convenience controls
 remain deferred over the existing Move/Swap transaction. Scope these additions
 separately without reopening manual mapping or the completed sample lifecycle.
 
@@ -624,6 +634,39 @@ consolidation requiring frozen implementation changes belongs after v1 or under
 an expressly approved freeze exception. Non-backend work can be considered
 separately. Checkout, worktree, stash and evidence consolidation is a separate
 post-release housekeeping activity.
+
+## Post-v0.5, pre-v1 — Composition and Performance Usability
+
+Prioritize these separately approved design/implementation candidates after
+v0.5. The [C3 acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md)
+records the observed composition usability boundaries. C4 and the release
+and freeze gates retain their existing scope.
+
+1. **Graphical keymap assignment and ownership-boundary resizing.** Select a
+   represented sample and visually assign notes without repeated range dialogs.
+   Explicitly reassign relinquished notes when shrinking ownership to S01 or
+   another intended sample. Preserve the inclusive MAP RANGE operation, exact
+   96-note map, unrelated/disjoint assignments, sparse sample identities,
+   [Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
+   routing absence and strict sample resolution, direct Sample Editor audition,
+   keymapped routes, XM persistence and one atomic `applyEdit`/Undo gesture.
+2. **Consistent Space Stop and Play-from-cursor.** Use consistent cold row
+   restart for loaded and editable documents, with explicit restart commands
+   and the existing separate Play Current Pattern meaning. Preserve native C
+   head capture, canonical navigation independent of content edits, effective
+   timing and readouts, origin-sensitive caching/preparation, cancellable
+   pending Play, finite/Loop continuation and the shared Undo authority.
+   Cold row entry retains its established semantics.
+3. **Live channel mute/solo.** Prioritize non-destructive session-level output
+   control for composition and performance. Continue musical execution, sample
+   source positions, envelopes, effect memory, global commands, timing/traversal,
+   native continuation and retirement. Require bounded real-time-safe admission
+   and de-clicked output transitions for current and future channel voices,
+   isolated editor preview, preserved document/XM ownership and Undo state,
+   and full-mix product export by default. Assess existing APIs first and
+   preserve a reusable host adapter boundary for future AUv3. Any necessary
+   frozen C output extension requires a separately approved architecture/freeze
+   decision and full qualification. AUv3 and multi-output work remain deferred.
 
 ## Post-v1 Direction
 

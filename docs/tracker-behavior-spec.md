@@ -280,8 +280,19 @@ Navigation Mode
 - no data mutation
 
 Edit Mode
-- hex entry allowed
-- delete clears field
+- Supported note entry, explicit key-off and field clearing use the canonical
+  editable-document edit authority.
+- Direct hexadecimal field mutation remains deferred.
+
+Tracker musical text input admits keys without Command, Control, Option or
+Function modifiers. Modified shortcuts retain AppKit menu and responder routing.
+Ordinary Delete and forward Delete clear the focused field, and Command, Control
+or Option combinations of those keys retain normal responder routing. Navigation,
+Tab/Shift-Tab and Space transport retain their existing behavior. A rejected
+shortcut creates no note, field edit, history entry or preview request.
+An admitted note audition releases by its physical key and exact preview
+generation, including when modifiers change before key-up. Rejected and stale
+key-up events leave unrelated previews alone.
 
 Play Mode
 - future playback state

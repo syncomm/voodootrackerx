@@ -123,6 +123,191 @@ final class AppDocumentEditTests: XCTestCase {
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
     }
 
+    func testTrackerModifiedChordPreservesHistoryAndPreviewThroughWindow() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        var fixture = BlankTrackerDocument.makeDefault()
+        XCTAssertTrue(fixture.generateSineInSelectedEmptySample())
+        app.delegate.installEditableCopyForTesting(fixture)
+        app.audition.acceptsPreview = true
+        app.controls.editModeButton.performClick(nil)
+        try app.focusTracker()
+
+        XCTAssertFalse(try app.windowKey(6, "z"))
+        XCTAssertEqual(app.delegate.notePreviewTokenForTesting?.noteValue, 49)
+        XCTAssertFalse(try app.windowKey(6, "z", type: .keyUp))
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        let edited = try app.document()
+        XCTAssertEqual(edited.pattern.rows[0][0].note, 49)
+        XCTAssertEqual(app.audition.previewCount, 1)
+        XCTAssertEqual(app.audition.releaseCount, 1)
+        try app.checkHistory(undo: "Enter Note")
+        XCTAssertTrue(try app.windowKey(6, "z", modifiers: .command))
+        XCTAssertTrue(try app.document().hasSameContent(as: fixture))
+        try app.checkHistory(redo: "Enter Note")
+        XCTAssertTrue(try app.windowKey(6, "Z", modifiers: [.command, .shift]))
+        XCTAssertTrue(try app.document().hasSameContent(as: edited))
+        XCTAssertTrue(try app.windowKey(6, "z", modifiers: .command))
+        try app.checkHistory(redo: "Enter Note")
+
+        let before = try app.document()
+        let revision = app.delegate.contentRevisionForTesting
+        let cursor = app.delegate.trackerCursorForTesting
+        let preparedRevision = app.delegate.preparedPlaybackRevisionForTesting
+        let token = app.delegate.notePreviewTokenForTesting
+        let previews = app.audition.previewCount
+        let releases = app.audition.releaseCount
+        let cancellations = app.audition.cancelCount
+
+        let protected: [(UInt16, String, NSEvent.ModifierFlags)] = [
+            (6, "z", [.command, .control]), (6, "z", .function),
+            (7, "x", .control), (8, "c", .option),
+            (50, "`", .command), (51, "\u{8}", .command), (117, "\u{7F}", .control),
+            (47, ".", .option)
+        ]
+        for (code, character, modifiers) in protected {
+            _ = try app.windowKey(code, character, modifiers: modifiers)
+            _ = try app.windowKey(code, character, modifiers: modifiers, repeatKey: true)
+            _ = try app.windowKey(code, character, modifiers: modifiers, type: .keyUp)
+            XCTAssertTrue(try app.document() == before, "Protected chord changed the document: \(character)")
+            XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+            XCTAssertEqual(app.delegate.trackerCursorForTesting, cursor)
+            XCTAssertEqual(app.delegate.preparedPlaybackRevisionForTesting, preparedRevision)
+            XCTAssertEqual(app.delegate.notePreviewTokenForTesting, token)
+            XCTAssertEqual(app.audition.previewCount, previews)
+            XCTAssertEqual(app.audition.releaseCount, releases)
+            XCTAssertEqual(app.audition.cancelCount, cancellations)
+            XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+            try app.checkHistory(redo: "Enter Note")
+        }
+        XCTAssertTrue(try app.windowKey(6, "Z", modifiers: [.command, .shift]))
+        XCTAssertTrue(try app.document().hasSameContent(as: edited))
+    }
+
+    func testTrackerPreviewReleaseUsesAdmittedPhysicalKeyAndGeneration() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        var fixture = BlankTrackerDocument.makeDefault()
+        XCTAssertTrue(fixture.generateSineInSelectedEmptySample())
+        app.delegate.installEditableCopyForTesting(fixture)
+        app.audition.acceptsPreview = true
+        try app.focusTracker()
+        let revision = app.delegate.contentRevisionForTesting
+
+        try app.windowKey(6, "z")
+        let first = try XCTUnwrap(app.delegate.notePreviewTokenForTesting)
+        XCTAssertEqual(first.noteValue, 49)
+        // A differently mapped physical key can report the same character after a layout or modifier change.
+        try app.windowKey(7, "z", modifiers: [.control, .command])
+        try app.windowKey(7, "Z", type: .keyUp)
+        try app.windowKey(6, "Z", modifiers: [.control, .command], repeatKey: true)
+        XCTAssertEqual(app.delegate.notePreviewTokenForTesting, first)
+        XCTAssertEqual(app.audition.previewCount, 1)
+        XCTAssertEqual(app.audition.releaseCount, 0)
+        try app.windowKey(6, "Z", modifiers: [.control, .command], type: .keyUp)
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        XCTAssertEqual(app.audition.releaseCount, 1)
+        try app.windowKey(6, "z", type: .keyUp)
+        XCTAssertEqual(app.audition.releaseCount, 1)
+
+        try app.windowKey(6, "Z", modifiers: .shift)
+        let shifted = try XCTUnwrap(app.delegate.notePreviewTokenForTesting)
+        try app.windowKey(7, "z")
+        let replacement = try XCTUnwrap(app.delegate.notePreviewTokenForTesting)
+        XCTAssertNotEqual(replacement, shifted)
+        XCTAssertEqual(replacement.keyIdentity, shifted.keyIdentity)
+        try app.windowKey(6, "z", type: .keyUp)
+        XCTAssertEqual(app.delegate.notePreviewTokenForTesting, replacement)
+        XCTAssertEqual(app.audition.releaseCount, 1)
+        try app.windowKey(7, "x", modifiers: .option, type: .keyUp)
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        XCTAssertEqual(app.audition.releaseCount, 2)
+
+        try app.windowKey(6, "z")
+        XCTAssertNotNil(app.delegate.notePreviewTokenForTesting)
+        // Space requests Play from stopped transport and cancels the existing editor audition.
+        try app.windowKey(49, " ")
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        if app.engine.state.isPlaying || app.engine.isPreparingPlayback { try app.windowKey(49, " ") }
+        XCTAssertFalse(app.engine.state.isPlaying)
+        XCTAssertFalse(app.engine.isPreparingPlayback)
+        try app.focusTracker()
+        try app.windowKey(7, "z")
+        let fresh = try XCTUnwrap(app.delegate.notePreviewTokenForTesting)
+        try app.windowKey(6, "z", type: .keyUp)
+        XCTAssertEqual(app.delegate.notePreviewTokenForTesting, fresh)
+        try app.windowKey(7, "z", type: .keyUp)
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        XCTAssertEqual(app.audition.releaseCount, 3)
+        XCTAssertTrue(try app.document() == fixture)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+    }
+
+    func testTrackerProtectedChordPreservesLoadedAndActiveLoopState() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        app.delegate.loadModuleForTesting(from: repository.appendingPathComponent(
+            "tests/reference-xm/generated/instrument-sustained-defaults.xm"))
+        app.audition.acceptsPreview = true
+        app.controls.editModeButton.performClick(nil)
+        try app.focusTracker()
+        let loadedSong = app.engine.song
+        let loadedCursor = app.delegate.trackerCursorForTesting
+        let loadedRevision = app.delegate.contentRevisionForTesting
+        let loadedPreviews = app.audition.previewCount
+        try app.windowKey(6, "z", modifiers: [.control, .command])
+        try app.windowKey(6, "z", type: .keyUp)
+        XCTAssertNil(app.delegate.editableDocumentForTesting)
+        XCTAssertTrue(app.engine.song == loadedSong)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, loadedCursor)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, loadedRevision)
+        XCTAssertEqual(app.audition.previewCount, loadedPreviews)
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        try app.windowKey(6, "z")
+        XCTAssertNotNil(app.delegate.notePreviewTokenForTesting)
+        XCTAssertEqual(app.audition.previewCount, loadedPreviews + 1)
+        try app.windowKey(6, "z", type: .keyUp)
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        XCTAssertNil(app.delegate.editableDocumentForTesting)
+
+        var fixture = BlankTrackerDocument.makeDefault()
+        XCTAssertTrue(fixture.generateSineInSelectedEmptySample())
+        app.delegate.installEditableCopyForTesting(fixture)
+        if app.controls.editModeButton.state == .off { app.controls.editModeButton.performClick(nil) }
+        try app.focusTracker()
+        try app.windowKey(6, "z")
+        try app.windowKey(6, "z", type: .keyUp)
+        try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+        XCTAssertTrue(app.engine.state.isPlaying)
+        try app.focusTracker()
+        let before = try app.document()
+        let cursor = app.delegate.trackerCursorForTesting
+        let revision = app.delegate.contentRevisionForTesting
+        let prepared = app.delegate.preparedPlaybackRevisionForTesting
+        let previews = app.audition.previewCount
+        XCTAssertNotNil(prepared)
+        XCTAssertNil(app.engine.userLoopRefreshStatusForTesting)
+        XCTAssertFalse(app.engine.hasPendingEditablePatternLoopRefreshForTesting)
+        try app.windowKey(6, "z", modifiers: [.control, .command])
+        try app.windowKey(51, "\u{8}", modifiers: .command)
+        try app.windowKey(6, "z", type: .keyUp)
+        XCTAssertTrue(try app.document() == before)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, cursor)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertEqual(app.delegate.preparedPlaybackRevisionForTesting, prepared)
+        XCTAssertNil(app.engine.userLoopRefreshStatusForTesting)
+        XCTAssertFalse(app.engine.hasPendingEditablePatternLoopRefreshForTesting)
+        XCTAssertEqual(app.audition.previewCount, previews)
+        XCTAssertNil(app.delegate.notePreviewTokenForTesting)
+        XCTAssertTrue(app.engine.state.isPlaying)
+        try app.windowKey(49, " ")
+        XCTAssertFalse(app.engine.state.isPlaying)
+        try app.checkHistory(undo: "Enter Note")
+    }
+
     func testTrackerShowsDecodedXMEffectLabelsInLoadedAndEditablePatterns() throws {
         let app = try AppEditHarness()
         defer { app.close() }
@@ -717,6 +902,29 @@ private final class AppEditHarness {
         if type == .keyDown { text.keyDown(with: event) } else { text.keyUp(with: event) }
     }
 
+    func focusTracker() throws {
+        let host = try XCTUnwrap(window.window)
+        host.makeKeyAndOrderFront(nil)
+        XCTAssertTrue(host.makeFirstResponder(text))
+        XCTAssertTrue(host.firstResponder === text)
+    }
+
+    /// Exercise AppKit key equivalents before dispatching an unhandled event to the focused window.
+    @discardableResult
+    func windowKey(_ code: UInt16, _ characters: String, modifiers: NSEvent.ModifierFlags = [],
+                   repeatKey: Bool = false, type: NSEvent.EventType = .keyDown) throws -> Bool {
+        let host = try XCTUnwrap(window.window)
+        XCTAssertTrue(host.firstResponder === text)
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+            timestamp: 0, windowNumber: host.windowNumber, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: repeatKey, keyCode: code))
+        if type == .keyDown, NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
+        host.sendEvent(event)
+        return false
+    }
+
     func views(in root: NSView?) -> [NSView] {
         guard let root else { return [] }
         return [root] + root.subviews.flatMap { views(in: $0) }
@@ -787,16 +995,22 @@ private final class AppEditHarness {
 
 private final class AppEditAuditionSink: EditorNoteAuditionPreviewSink {
     var onPreview: (() -> Void)?
+    var acceptsPreview = false
     private(set) var didReplace = false
+    private(set) var previewCount = 0
+    private(set) var releaseCount = 0
+    private(set) var cancelCount = 0
 
     func preview(_ event: EditorNoteAuditionPreviewEvent) -> Bool {
-        guard let onPreview else { return false }
+        previewCount += 1
+        guard let onPreview else { return acceptsPreview }
         self.onPreview = nil
         onPreview()
         didReplace = true
         return true
     }
 
-    func cancelPreview() {}
+    func releasePreview() { releaseCount += 1 }
+    func cancelPreview() { cancelCount += 1 }
 }
 #endif

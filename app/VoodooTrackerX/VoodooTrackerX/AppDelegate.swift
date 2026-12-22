@@ -282,6 +282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 #if DEBUG
     var editableDocumentForTesting: BlankTrackerDocument? { blankDocument }
     var contentRevisionForTesting: UInt64 { editableContentRevision }
+    var preparedPlaybackRevisionForTesting: UInt64? { preparedEditablePlaybackRevision }
+    var notePreviewTokenForTesting: EditorNoteAuditionPreviewToken? { noteAuditionPreviewer.activePreviewToken }
     var trackerCursorForTesting: PatternCursor { cursor }
     var trackerWindowForTesting: TrackerWindowController? { windowController }
     var songOrderEditorForTesting: SongOrderEditorWindowController? { songOrderEditorWindowController }
@@ -391,8 +393,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         controller.trackerEditorView.metadataTextView.editInputHandler = { [weak self] input in
             self?.handlePatternEditInput(input) ?? false
         }
-        controller.trackerEditorView.metadataTextView.noteKeyReleaseHandler = { [weak self] character in
-            self?.handlePatternNoteKeyRelease(character) ?? false
+        controller.trackerEditorView.metadataTextView.notePreviewTokenProvider = { [weak self] in
+            self?.noteAuditionPreviewer.activePreviewToken
+        }
+        controller.trackerEditorView.metadataTextView.noteKeyReleaseHandler = { [weak self] token in
+            self?.handlePatternNoteKeyRelease(token) ?? false
         }
         controller.trackerEditorView.metadataTextView.transportShortcutHandler = { [weak self] in
             self?.handleSpacebarTransportShortcut() ?? false
@@ -2928,11 +2933,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    private func handlePatternNoteKeyRelease(_ character: Character) -> Bool {
-        guard let keyIdentity = EditorNoteAuditionKeyIdentity(trackerKey: character) else {
-            return false
-        }
-        let didStopPreview = noteAuditionPreviewer.stopPreview(for: keyIdentity)
+    private func handlePatternNoteKeyRelease(_ token: EditorNoteAuditionPreviewToken) -> Bool {
+        let didStopPreview = noteAuditionPreviewer.stopPreview(for: token)
         return EditorNoteAuditionInputPolicy.shouldConsumeNoteKeyRelease(
             didStopPreview: didStopPreview,
             editModeEnabled: isEditModeEnabled,

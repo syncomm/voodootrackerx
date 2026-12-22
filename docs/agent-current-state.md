@@ -693,6 +693,9 @@ and normalization details.
   Direct hexadecimal field edits are not wired through the app handler. Cursor
   navigation and display-text selection work; structured pattern clipboard
   menu actions remain disabled.
+- The tracker admits musical text keys without Command, Control, Option or
+  Function modifiers. Modified shortcuts retain AppKit routing. The admitted
+  physical key releases its exact preview generation across modifier changes.
 - Pattern New/Duplicate/Clear/assignment and order Insert/Delete/Duplicate/Move/
   PTN-step work. Shipped content actions share the [ADR 010](decisions/010-whole-document-edit-undo.md)
   history through #581. Editable Loop cell edits publish the changed pattern through

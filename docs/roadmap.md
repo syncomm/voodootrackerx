@@ -9,9 +9,10 @@ history.
 
 VTX 1.0 is a self-contained, native macOS XM-style sample/instrument tracker
 for creating complete songs from scratch. The current priority is XM/backend
-closure. The native editable Amiga decision follows that gate, then the
-remaining composition/editor, persistence, visualization, settings/accessibility,
-and beta/v1 outcomes. Standalone MIDI is later pre-v1 planning after XM/backend
+closure. Phase 3 pattern and song editing follows the release gate, then
+Phase 4 instrument and sample editing. Owned-path persistence follows the
+editor foundations. Native editable Amiga belongs to the later settings and
+document-creation design. Standalone MIDI is later pre-v1 planning after XM/backend
 closure; AUv3 remains post-v1. Shipped portions of later phases remain complete
 while their remaining scope waits its turn.
 
@@ -20,14 +21,14 @@ while their remaining scope waits its turn.
 | Phase / milestone | Progress | Remaining completion boundary |
 | --- | --- | --- |
 | Foundation and Phase 1 — Core Tracker | Shipped | Preserve the parser, tracker navigation, and audio foundations as later work extends them. |
-| Phase 2 — XM Playback, Effects & Backend Freeze | Active | Complete C3 integrity admission, C4 integrated qualification, and the maintainer freeze decision. |
-| Native editable Amiga mode | Deferred until Phase 2 closes | Decide the document/writer/UI compatibility scope; delivery requires an approved contract without silent conversion. |
+| Phase 2 — XM Playback, Effects & Backend Freeze | Active with C4 candidate scope closed | Complete closeout admission, qualify the signed release artifact and obtain the maintainer freeze decision. |
 | Phase 3 — Pattern and Song Editing | Composition, canonical Undo, and live-loop editing shipped; narrow editor gaps deferred | Direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
 | Phase 4 — Instruments, Samples and Interchange | Creation/import, essential metadata and sample lifecycle shipped; editor/interchange remainder deferred | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
 | Owned-path persistence and export | XM/audio export shipped; Save / Save As deferred | Approve explicit editable ownership and a tested save/reopen lifecycle; scope advanced export separately. |
 | Standalone MIDI | Later pre-v1 product milestone, after Phase 2 | Approve a bounded standalone MIDI v1 contract, implement it, and verify it before Beta/v1; AU-host MIDI remains post-v1 under ADR 011. |
 | Phase 5 — Visualization and Analysis UI | Display/follow/diagnostic foundations shipped; live visualization deferred | Live scopes, channel/output activity meters, and focused synchronized analysis UI. |
-| Phase 6 — Module Management, Settings, UI and Accessibility | Readouts, theme, navigation and accessibility foundations shipped; remainder deferred | Editable song metadata/module information, user preferences, custom-control keyboard/assistive operation, and focused usability verification. |
+| Phase 6 — Module Management, Settings, UI and Accessibility | Readouts, theme, navigation and accessibility foundations shipped; remainder deferred | Song metadata, user preferences, document creation, native editable Amiga design and assistive operation. |
+| Pre-v1 user guide and GitHub Wiki | Planned | Publish maintained, versioned help for the supported workflow. |
 | Phase 7 — Beta / v1 Hardening | Alpha verification/distribution established; beta/v1 gate deferred | Revalidate the integrated release scope, performance, compatibility and existing distribution pipeline; close identified release blockers. |
 | Post-v1 | Direction accepted; implementation separately gated | Native macOS AUv3 tracker instrument first; general hosting and iPadOS later under their approved boundaries. |
 
@@ -134,11 +135,11 @@ bounded contracts; they do not establish full command or audible parity.
   post-merge delivery contract: runtime and offline share native 5 ms retirement
   of the exact outgoing generation, including overlapping tails and source/window
   checkpoints. Both modes/rates, actual CoreAudio comparisons and unchanged
-  no-E9/R controls qualify this closure. G20–G22 semantics remain CLOSED;
-  the qualified public Linear musical study at 48 kHz/VTX has a separate
-  BOUNDED-NUMERICAL-DIFFERENCE from runtime-slot Float32 summation order, accepting
-  at most one PCM16 LSB for that comparison only. Broader whole-runtime and
-  mode/rate qualification remains OPEN; no frame/state/Float32 tolerance is introduced.
+  no-E9/R controls qualify this closure. G20–G22 semantics remain CLOSED.
+  The [accepted C4 policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
+  records the exact PCM16 words for the two public musical studies at
+  44.1 and 48 kHz. The original Linear 48 kHz regression retains its
+  scope. Frame, state and Float32 requirements remain exact.
 - The [#516 live-entry and explicit user-Loop contract](design/user-pattern-loop-continuation.md)
   is CLOSED. [PR #552](https://github.com/syncomm/voodootrackerx/pull/552) prepares
   a changed ordinary origin off Main through the two-slot channel. Compatible
@@ -174,7 +175,7 @@ bounded contracts; they do not establish full command or audible parity.
   parent stays PARTIAL for the unavailable historical EE2 input provenance and
   integrated qualification, owned by Gregory with Codex execution. The
   [#574 performance exception](design/xm-reset-output-ramp.md#c14-integration-only-performance-exception)
-  expired at merge. Retain the exact [102-coordinate one-LSB study exception](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
+  expired at merge. Retain the [exact signed musical-study disposition](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
   and existing accumulation order through Wave C.
 - B9 empty-cell storage is **CLOSED** through [#575](https://github.com/syncomm/voodootrackerx/pull/575).
   Retained planner storage for that component, whole-process retained memory,
@@ -211,40 +212,36 @@ bounded contracts; they do not establish full command or audible parity.
   performance qualification were outside the newly executed probes. The closure
   matrix and routing-scope reconciliation record the bounded dispositions.
 
-- **C3 original composition musical scope is COMPLETE.** Gregory affirmatively
-  accepted the A–E composition, editing, playback, audition, Undo/Redo and
-  persistence workflow on the verified product of merged #584. The
-  [C3 acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md)
-  records that evidence and the separate modified-key input finding.
+- **C3 composition and tracker input integrity is CLOSED.** Gregory accepted
+  the A–E original composition workflow and the focused keyboard correction.
+  [#585](https://github.com/syncomm/voodootrackerx/pull/585) completed ordinary
+  and ROWSTACK1 verification, exact-tree physical admission and maintainer
+  merge. The earlier musical observations and input finding are recorded in
+  the [C3 acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md).
+
+- **C4 integrated candidate qualification is CLOSED.** The
+  [compatibility matrix](ft2-xm-closure-matrix.md) records the supported
+  Linear and loaded Amiga paths, retained FT2 differences and Policy B
+  routing limits. The native/offline matrices use the
+  [accepted 449-coordinate PCM16 policy](design/xm-musical-study-pcm16-coordinates.md).
+  The original Linear 48 kHz regression retains its scope. C3 musical and
+  editing acceptance keeps its recorded scope.
+- **Pre-tag product qualification is CLOSED.** The
+  [packaging contract](https://github.com/syncomm/voodootrackerx/pull/586)
+  passed ordinary CI and exact-source physical qualification and is merged.
+  The registered candidate meets the 972 ms sentinel planning, 1,000 ms
+  First Play API and 2,333 ms heavy planning p50 gates. Both native slices
+  passed the focused actual-window and CoreAudio checks. Gregory confirmed
+  audible playback in the packaged Apple silicon app.
 
 ### Outstanding milestones
 
-- **C3 — input integrity admission remains HOLD.** The accepted musical scope
-  is retained. The focused tracker modifier/preview repair requires ordinary
-  hosted and ROWSTACK1 checks, full physical native admission, Gregory's
-  short actual-window keyboard confirmation, and maintainer merge. The
-  [acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md)
-  owns the finding and repair evidence. Gregory owns final C3 closure, with
-  Codex executing the bounded qualification.
-- **C4 — integrated compatibility and release qualification.** Resolve or
-  explicitly justify remaining evidence-backed FT2/XM commands and cross-cutting output,
-  pitch, memory, envelope, trigger/retrigger/cut, and traversal obligations.
-  Closed G40/G41 scopes remain distinct from remaining E-command,
-  volume-column and loaded-Amiga pitch coverage obligations.
-  Pan-envelope arithmetic/clock quirks, interactions beyond closed bounded
-  G02/G03/G04/G05/G32/G33/G34/G35/G36,
-  and remaining envelope/pitch arithmetic must be resolved or explicitly
-  justified within the v1 scope. Qualify remaining integrated routing cases against
-  [accepted Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b).
-  Merged #559 closes the ordinary absent-map correction and #560/#561 close
-  the bounded bridge and writer admission safeguards.
-  Qualify the exact integrated candidate through the closure matrix, A5 mode/rate
-  matrix, actual audible/host delivery, whole-process and peak resource evidence,
-  and the unchanged 972 ms sentinel planning, 1,000 ms First Play API and
-  2,333 ms heavy planning p50 gates. Qualify the ordinary optimized universal
-  Intel/arm64 product and distribution path. Retain C3 musical acceptance as a
-  separate mandatory gate.
-  Gregory owns release and backend-freeze acceptance. Both remain HOLD.
+- **Closeout admission.** The complete documentation diff requires the
+  workload classification, ordinary hosted checks and ROWSTACK1.
+- **Release and freeze.** Gregory approves the exact release candidate,
+  authorizes the tag and accepts the signed installed app on both
+  architectures. Phase 2 completion and freeze activation follow their
+  approved gates.
 
 The bounded G38 traversal and G39 in-song 4xy/6xy/7xy/Bx interaction contracts
 are CLOSED. G39's six-family merged-source acceptance preserves G39A/B/D/E/F,
@@ -322,8 +319,25 @@ same fixture as the primary FT2 comparison, with other renderers for
 triangulation. Private evidence can prioritize work but cannot become a
 committed test or release dependency. See [audio-comparison.md](audio-comparison.md).
 
-Exit requires the C3 composition and C4 integrated qualification milestones
-above. Effects, DSP, host, real-time safety, and editor contracts remain separate PRs.
+The C3 and C4 candidate scopes are complete on the approved build inputs.
+Effects, DSP, host, real-time safety, and editor contracts use separately
+scoped PRs.
+
+After C4 and packaging admission, the release-readiness Markdown PR requires the
+strict Markdown scope decision, ordinary hosted CI, and ROWSTACK1. Verify that
+its product build inputs match the qualified candidate. Gregory merges the
+closeout and authorizes the annotated tag on the verified source. The existing
+tag workflow builds, signs, notarizes, staples, checks and publishes the
+universal DMG. Verify the signed distributed artifact and an installed app on
+physical Intel and native Apple silicon. Publication and freeze activation
+require Gregory's explicit acceptance.
+
+After activation, playback and backend semantics and ownership stay frozen
+through v1.0. A demonstrated, reproducible critical defect requires Gregory's
+explicit approval and focused full qualification before changes to the frozen
+contract. UI and document composition work continues through the Swift/C
+boundaries. Any proposed channel output control first checks existing APIs.
+A frozen-path extension requires a separate architecture and freeze decision.
 
 The cross-family planning/performance/memory audit still owns wider resource
 work, including high variable process RSS and Q2 copied-payload pressure.
@@ -348,19 +362,6 @@ Measure per-step wall time, redundant SwiftPM/Xcode tests, build-cache options,
 and focused PR checks versus full merge/release gates while preserving required
 protected coverage. Carry this alongside planning CPU/RSS, offline PCM,
 and the cross-family audit. Change CI in a separate contract.
-
-## Next milestone — Native Editable Amiga Mode
-
-The native editable Amiga-frequency decision follows Phase 2's correctness and
-real-time-safety gate. Loaded Amiga playback is already supported; editable
-admission remains deferred. Decide the document, writer/export, UI, and
-compatibility scope against trustworthy Linear/Amiga playback before committing
-implementation and release requirements. Preserve
-[ADR 014](decisions/014-loaded-xm-editable-copy-planning.md)'s current refusal
-boundary until an approved change exists; never silently convert Amiga to Linear.
-
-The decision precedes further composition sequencing. It does not, by itself,
-make delivery of every Amiga editor feature a new prerequisite for those phases.
 
 ## Phase 3 — Pattern And Song Editing
 
@@ -400,8 +401,12 @@ validate that workflow. It remains complete within its released scope.
   structural clipboard menu actions remain disabled. Preserve loaded read-only
   behavior, document identity, field boundaries, and one Undo action per edit.
 - **Pattern length:** add adjustment of an existing pattern's row count with
-  explicit handling of preserved/removed rows, exact Undo, and stable order
-  references. New and Duplicate currently retain the existing pattern length.
+  explicit handling of preserved and removed rows, exact Undo, and stable
+  order references. New and Duplicate currently retain the existing pattern
+  length.
+- Take these milestones in the listed order. Design consistent Space
+  Play-from-cursor and restart behavior across loaded and editable documents
+  under the [pre-v1 usability scope](#post-v05-pre-v1--composition-and-performance-usability).
 
 Broader loop ranges and live retargeting remain separately scoped transport
 enhancements. Additional arrangement utilities and shortcuts require a concrete
@@ -485,7 +490,9 @@ re-entry protection are also shipped. Save / Save As remain disabled, and an
 exported file reopens as a loaded read-only module. The owned-path lifecycle
 contract is still to be designed and approved.
 
-Remaining work follows the composition/editor phases:
+Remaining work follows the composition and editor phases. `XM3` is Gregory's
+candidate name for a future native format. Decide format identity, compatibility,
+versioning and migration before implementation.
 
 - Approve the owned editable-document path, format, and lifecycle contract
   before enabling Save / Save As, building on existing replacement safety and
@@ -499,7 +506,8 @@ Remaining work follows the composition/editor phases:
 
 Exit: explicit ownership and tested save/reopen behavior. The
 [save/export model](design/editable-document-save-export-model.md) owns the
-current boundary. This milestone does not select or expand a native format.
+current boundary. Supported XM export and loaded-source ownership remain in
+scope while the proposed native format awaits a separate decision.
 
 ## Pre-v1 Milestone — Standalone MIDI
 
@@ -564,12 +572,40 @@ follow authorities, preserving tracker geometry and callback safety.
   usability verification across editors. Existing accessibility work remains
   complete within its tested scope.
 
+<a id="next-milestone--native-editable-amiga-mode"></a>
+
+### Native editable Amiga mode and document creation
+
+After the Phase 3 and Phase 4 editing priorities, assess native editable
+Amiga-frequency selection as part of settings and document creation.
+Frequency mode belongs to each document or module. Gregory decides the exact
+document metadata, writer and compatibility rules, and creation UI in that
+contract. Loaded Amiga playback and the current copy refusal remain governed by
+[ADR 014](decisions/014-loaded-xm-editable-copy-planning.md). Keep the loaded
+frequency mode on open and refuse incompatible editable copies.
+
 Broader typography, spacing, theme, and workflow polish remains deferred until
 behavior is stable. Review actual usability issues against the established
 editor design rather than treating every UI surface as unimplemented.
 
 Exit: coherent settings and metadata behavior plus verified keyboard and
 accessible operation. Broad UI/nostalgia polish waits for these earlier gates.
+
+## Pre-v1 milestone — User Guide And GitHub Wiki
+
+Maintain one versioned repository Markdown guide and publish or sync the GitHub
+Wiki deliberately from that source. Start with a first-song tutorial using
+the supported creation, save or export flow available at the time. Generate
+or import a sample, assign keys, enter a pattern, arrange orders, play, edit
+and undo, then export and reopen.
+
+Add an illustrated keyboard and editor reference, short effect examples by
+musical purpose, FT2 compatibility and documented differences with practical
+alternatives, troubleshooting, glossary, platform requirements and practice
+projects with redistributable fixtures. Describe confirmed controls and explain
+supported, intentional-difference and unsupported cases. Link the technical
+evidence for advanced readers. Add videos and demos after accessible written
+help is in place.
 
 ## Phase 7 — Beta / v1 Hardening And Release Gate
 
@@ -595,6 +631,28 @@ Beta/v1 acceptance requires:
 Beta validates this integrated scope; v1 requires its release blockers to be
 closed and the final release gate to pass.
 
+## Post-v0.5 — Operational Consolidation And Documentation Lifecycle
+
+After release, inventory the desktop and Tartarus checkouts, worktrees,
+branches, stashes, ignored and untracked work, build output, private
+compositions and diagnostics, stable qualification ledger and seals, and
+external tools. Recheck remote ref reachability and content equivalence.
+Propose KEEP, ARCHIVE and REMOVE lists with dependencies, disk impact and an
+exact deletion plan. Preserve the dirty #566 observer, distinct unmerged work,
+intentional archives, the trusted ledger and the stable executor checkout.
+Back up dirty, ignored and untracked files as well as Git objects. Verify
+restore before Gregory approves removal. Restore ordinary development
+checkouts to synchronized main where safe and retain required qualification
+infrastructure.
+
+Audit documentation authority, inbound links, tool and test references, and
+current applicability. Move genuinely superseded nonauthoritative material to
+`docs/archive/` with a short reason, replacement link and index entry.
+Preserve active ADRs, domain docs, stable anchors, templates and runbooks.
+Keep historical reports and release notes discoverable and verify links and
+bootstrap retrieval. Focus release closeout on current status and leave this
+inventory and archival work until after publication.
+
 ## Post-v0.5 — Focused Architecture Simplification And Responsibility-Boundary Assessment
 
 After v0.5 release and backend freeze, preferably before substantial new editor
@@ -613,6 +671,14 @@ behavior-preservation evidence. Use the [architecture](architecture.md) and
 [independent C1 report](reports/v0.5.0-alpha.1-cross-family-audit.md) as context.
 File length alone does not justify mechanical splitting, language migration,
 parser unification or cosmetic cleanup.
+
+### Qualification infrastructure simplification
+
+Review measured costs in the native executor, controller handoff and replay.
+Propose a separate reviewed contract that retains native, real-time and PCM
+checks, exact bindings, failure and reboot custody, compact independent
+replay and one approval per campaign. Preserve adverse evidence and keep
+pre-release gates in force.
 
 ### Legacy Audio Backend Retirement and AUv3 Readiness
 

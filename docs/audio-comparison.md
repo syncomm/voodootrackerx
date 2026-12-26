@@ -516,13 +516,16 @@ PCM16 projection against the captured PCM16, without fitted gain, offset or
 resampling; report extra callback frames separately. Whole and window renders
 must preserve the same native 5 ms outgoing-generation retirement. The
 [G21 contract](design/xm-reset-output-ramp.md#g21-offline-e9r-outgoing-source-retirement)
-closes these bounded controls in both modes/rates. The original public Linear
-musical study at 48 kHz/VTX profile and unity gain has a separate
-[bounded numerical policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference):
-its proven Float32 summation-order difference permits at most one PCM16 LSB only
-for that exact comparison. No Float32, frame or source-state tolerance follows.
-Broader whole-runtime and mode/rate qualification remains OPEN; do not apply this
-allowance to other modules, rates, profiles or mismatches.
+closes these bounded controls in both modes and rates.
+
+For the two public C4 musical studies, use the registered Intel offline
+reference and the exact signed words in the
+[coordinate tables](design/xm-musical-study-pcm16-coordinates.md). The rules
+cover Linear and loaded Amiga at 44.1 and 48 kHz under the
+[accepted C4 profile and bounds](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference).
+Require exact agreement everywhere else in those captures. Keep exact
+Float32, frame and source-state requirements in the comparisons that use them.
+The original Linear 48 kHz executable regression keeps its own scope.
 
 The two Fxx combined-evidence baselines also pin raw Float32 PCM separately for
 arm64 and generic x86_64. An isolated replay of native
@@ -532,9 +535,8 @@ non-retrigger evidence remain byte-exact. Only the final R93 tail differs:
 28 interleaved samples at 44.1 kHz (first frame 25642, maximum
 `7.450580596923828e-9`) and 18 at 48 kHz (first frame 27903, maximum
 `3.725290298461914e-9`), entirely inside the respective 220/240-frame retirements.
-Both complete renders quantize to identical PCM16. The architecture-specific
-hashes retain exact PCM coverage without adding a tolerance or changing DSP;
-this compiler-arithmetic witness is separate from the single-study policy above.
+Both complete renders quantize to identical PCM16. This Fxx witness uses the
+architecture-specific hashes. The C4 PCM16 tables apply to the named musical studies.
 
 Tested runtime CoreAudio captures have matched offline render behavior at the
 render-core/output-capture level. Treat a new mismatch as a diagnostic lead,

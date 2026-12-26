@@ -258,39 +258,74 @@ final integrated release candidate. Backend freeze and v0.5 remain HOLD.
 
 ### Bounded musical-study numerical difference
 
-Status: **BOUNDED-NUMERICAL-DIFFERENCE**, limited to the original public
-`instrument-autovibrato-musical-study-linear.xm`, 48 kHz stereo VTX profile
-(linear pan, scale 1), unity output gain, no auto-headroom and the tested song
-bounds including the 100 ms end tail. A maximum difference of one PCM16 LSB is
-accepted for this comparison only. This introduces no Float32 error threshold
-and no tolerance for frame timing, source identity, cursor, pitch, envelope or
-other state.
+**Accepted C4 PCM16 policy.** The [coordinate tables](xm-musical-study-pcm16-coordinates.md)
+pin all 449 frame/channel coordinates and the exact signed PCM16 words for the
+native Intel and Apple silicon captures against the same registered optimized
+Intel offline rendering. They include the original 102-coordinate Linear
+48 kHz comparison with its existing regression witness.
 
-The modeled runtime core projects exactly to actual Release CoreAudio PCM16 for
-all 742,080 compared frames. It reproduces all 102 host/offline differing sample
-coordinates, with the first at frame 54,708 left. At that frame, the three native
-voice contributions and source/output states are identical; runtime slot reuse
-orders lead/arp/bass while offline source order is lead/bass/arp. Adding those
-same native Float32 contributions in each physical order reconstructs both
-original Float32 outputs bit for bit: `0x3e16752d` projects to runtime PCM16 4815,
-while `0x3e16752c` projects to offline 4814. This establishes Float32 addition
-reassociation, separately from G21 semantics/retirement and #512's fixed strict
-Float32 contribution failure. It does not claim a direct hardware Float32 capture.
+Use these schema-2
+[public synthesis recipes](../../tests/reference-xm/source/basic-instrument-sample.manifest.json)
+and inputs.
 
-The public-study regression pins all 742,080 song-and-tail frames, the 102 PCM16
-coordinates, this first coordinate and both Float32 results without allowing a
-frame or birth shift. Current CoreAudio PCM16 reproduces those 102 coordinates;
-no direct hardware Float32 capture is claimed. Archived historical
-counts are not byte-reproduced claims because the original files are unavailable.
-Broader whole-runtime and mode/rate qualification remains **OPEN**; this narrow
-policy grants no general one-LSB allowance, fitted gain/time correction or
-universal FT2/host PCM-equality claim. Bounded G40 is closed separately.
+| Fixture | SHA-256 |
+| --- | --- |
+| `instrument-autovibrato-musical-study-linear.xm` | `6e81bc010a986b9813e9d1e34b86fb7321a59db1cde1f83af79e9dc0c1956c95` |
+| `instrument-autovibrato-musical-study-amiga.xm` | `24ff490dbac154def8c15597e50a1c2907e4b55100a21244bef2aee64a533e97` |
 
-This residual is separate from finite-tail closure. Retain the existing C
-summation order and exact 102-coordinate regression through Wave C. Reordering
-would change mixer arithmetic beyond the measured comparison and add work to
-the callback. Gregory owns acceptance of the broader host/offline mode and
-rate evidence in the final cross-family audit, with Codex execution.
+Regenerate each with `scripts/generate-synthetic-xm-fixtures.py` using
+`--manifest tests/reference-xm/source/basic-instrument-sample.manifest.json`,
+`--fixture` with the listed filename, an explicit temporary `--output-dir`,
+and `--write-xm --verify`.
+
+Start at order 0, row 0 with the stereo VTX profile, linear pan, unity gain,
+output scale 1 and auto-headroom off. Compare the native Release CoreAudio
+DefaultOutput PCM16 captures with the registered Intel VTX bounded-offline
+PCM16 output at 44.1 and 48 kHz from the admitted product source
+[`1b923ce`](https://github.com/syncomm/voodootrackerx/commit/1b923cedd2d10213e8b8e86349c2836177c6cd11).
+The natural song ending plus the 100 ms tail gives 681,786 frames at 44.1 kHz
+and 742,080 at 48 kHz. Use zero frame offset. Require the exact listed words
+at each listed coordinate and exact agreement elsewhere, including digital
+silence in callback padding. The signed values are host minus offline. The
+existing frame timing, source and generation identity, cursor, pitch, key,
+gain, envelope, Float32 and semantic requirements apply in full. Keep native
+voice order and the existing compiler behavior. A different fixture, source,
+rate, profile or comparator requires its own evidence.
+
+For a comparison replay, use the existing native
+[runtime capture controls](../playback-trace.md) with a 0.1 s tail and
+the actual DefaultOutput route at the requested nominal rate. Generate
+the Intel offline WAV with `vtx_render_bounded_xm`, using `--order 0`,
+`--sample-rate` and `--max-frames` from the comparison, and
+`--mix-profile vtx --gain 1 --wav-format pcm16`. Use the public fixture
+as `--input` and an explicit local `--output` path.
+
+The registered comparisons have 894 nonzero host-minus-offline observations
+across the 449 coordinates. The three isolated-channel sums reconstruct the
+offline Float32 accumulator and possible host PCM16 projection at 883
+observations. Per-voice replay resolves the remaining 11. Equal source and
+gain states at Amiga 44.1 kHz frames 465,912 R, 486,870 R and 613,999 R, and
+48 kHz frame 322,635 L, give the recorded words when added in native and
+offline slot order. The Intel and arm64 physical captures differ at four
+Amiga coordinates. The preserved Intel render-core replay matches the Intel
+capture over both extents. A diagnostic replay of the arm64 fused retirement
+gain multiplication and addition matches the arm64 capture over the same
+extents. The four witnesses use the existing ramp and cross a PCM16
+quantization boundary. This software replay supplies the Float32 evidence.
+
+The existing
+[`testPublicThreeVoiceStudyHasOnlyOneLSBOfPCM16SummationOrderDifference`](../../app/VoodooTrackerX/VoodooTrackerXTests/RuntimeCMixerTests.swift)
+renders all 742,080 Linear 48 kHz frames and asserts the 102-coordinate
+count and its first difference. At frame 54,708 L, the identical voice contributions are added in
+runtime lead/arp/bass and offline lead/bass/arp order. The Float32 words
+`0x3e16752d` and `0x3e16752c` project to PCM16 4815 and 4814. The Linear
+44.1 kHz witness starts at frame 42,469 R with host −2404 and offline −2403.
+The four cross-architecture witnesses are Amiga 44.1 kHz frame 614,076 R
+and Amiga 48 kHz frames 46,273 R, 299,726 L and 507,117 R. The coordinate
+tables carry the full two-rate regression expectation for each host against
+the common registered comparator. These are VTX runtime/offline comparisons.
+The FT2 reference dispositions and the finite-tail and G21 contracts retain
+their own evidence and criteria.
 
 ### G06 panning-envelope factor
 
@@ -1100,6 +1135,7 @@ reference Float32 accumulation/interpolation residuals remain, and exhaustive
 envelope/global/pan/other-writer combinations are not source-confirmed here.
 G02 onset, G03 retirement, G05 final-output admission, G21 offline E9/Rxy
 retirement and G32 autovibrato are closed under their separate bounded contracts.
-Broader host/offline mode/rate qualification, G40 pan law, broader interactions
-and callback real-time safety remain open. The qualified musical-study numerical
-difference has its separate narrow policy above.
+G40 pan law and the
+[C4 musical-study host/offline comparisons](#bounded-musical-study-numerical-difference)
+have their own accepted scopes. The [closure matrix](../ft2-xm-closure-matrix.md)
+tracks broader interactions and the applicable delivery bounds.

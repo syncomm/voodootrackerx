@@ -8,22 +8,20 @@ specialized docs own their domains; release notes and git preserve detailed
 history.
 
 VTX 1.0 is a self-contained, native macOS XM-style sample/instrument tracker
-for creating complete songs from scratch. The current priority is XM/backend
-closure. Phase 3 pattern and song editing follows the release gate, then
-Phase 4 instrument and sample editing. Owned-path persistence follows the
-editor foundations. Native editable Amiga belongs to the later settings and
-document-creation design. Standalone MIDI is later pre-v1 planning after XM/backend
-closure; AUv3 remains post-v1. Shipped portions of later phases remain complete
-while their remaining scope waits its turn.
+for creating complete songs from scratch. Phase 3 pattern and song editing is
+next, followed by Phase 4 instrument and sample editing. Owned-path persistence
+follows the editor foundations. Native editable Amiga belongs to the later
+settings and document-creation design. Standalone MIDI is later pre-v1
+planning. AUv3 remains post-v1.
 
 ## Project Overview
 
 | Phase / milestone | Progress | Remaining completion boundary |
 | --- | --- | --- |
 | Foundation and Phase 1 — Core Tracker | Shipped | Preserve the parser, tracker navigation, and audio foundations as later work extends them. |
-| Phase 2 — XM Playback, Effects & Backend Freeze | Active with C4 candidate scope closed | Complete closeout admission, qualify the signed release artifact and obtain the maintainer freeze decision. |
-| Phase 3 — Pattern and Song Editing | Composition, canonical Undo, and live-loop editing shipped; narrow editor gaps deferred | Direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
-| Phase 4 — Instruments, Samples and Interchange | Creation/import, essential metadata and sample lifecycle shipped; editor/interchange remainder deferred | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
+| Phase 2 — XM Playback, Effects & Backend Freeze | **SHIPPED/CLOSED** in v0.5.0-alpha.1. | The backend freeze is active through v1.0. |
+| Phase 3 — Pattern and Song Editing | Next product phase. Composition, canonical Undo and live-loop editing shipped. | After operational consolidation, direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
+| Phase 4 — Instruments, Samples and Interchange | Follows Phase 3. Creation/import, essential metadata and sample lifecycle shipped. | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
 | Owned-path persistence and export | XM/audio export shipped; Save / Save As deferred | Approve explicit editable ownership and a tested save/reopen lifecycle; scope advanced export separately. |
 | Standalone MIDI | Later pre-v1 product milestone, after Phase 2 | Approve a bounded standalone MIDI v1 contract, implement it, and verify it before Beta/v1; AU-host MIDI remains post-v1 under ADR 011. |
 | Phase 5 — Visualization and Analysis UI | Display/follow/diagnostic foundations shipped; live visualization deferred | Live scopes, channel/output activity meters, and focused synchronized analysis UI. |
@@ -40,25 +38,28 @@ enhancements need an approved release scope before becoming acceptance criteria.
 
 ## Baseline / shipped foundation
 
-The shipped baseline is **v0.3.0-alpha.2 — Sample Lifecycle Alpha**. Its release
-gate is closed. These completion boundaries anchor the project:
+The shipped baseline is **v0.5.0-alpha.1 — Playback & Composition Foundation
+Alpha**. These completion boundaries anchor the project.
 
 | Milestone | Completed boundary |
 | --- | --- |
 | Foundation / CI | Repository hygiene, native AppKit app, parser harness, public synthetic fixtures, golden snapshots, and basic CI. |
 | Core parsing | Supported classic MOD/XM read-only loading, isolated from UI, playback, and editable mutation. |
 | Phase 1 — Core Tracker foundation | Blank startup/New, static highlight row, shared gutter/body geometry, wraparound navigation, pattern selection, keyboard note entry, and isolated audition. Narrow editor additions remain in Phase 3. |
-| Audio bring-up / deterministic C mixer | CoreAudio-hosted C mixer runtime, shared offline render core, transport/pattern-loop foundation, reference comparison, and runtime diagnostics. Full XM closure remains in Phase 2. |
+| Audio bring-up / deterministic C mixer | CoreAudio-hosted C mixer runtime, shared offline render core, transport/pattern-loop foundation, reference comparison, and runtime diagnostics. |
 | Pattern/song and export foundation | Song / Order composition alpha (`v0.2.0-alpha.3`), supported-subset XM export (`v0.2.0-alpha.4`), and whole-song WAV/AAC-M4A export (`v0.2.0-alpha.5`). |
 | From-Scratch Composition Alpha | [v0.3.0-alpha.1](release-notes/v0.3.0-alpha.1.md): instrument creation, sample generation/import, essential metadata, manual keymap assignment, and compose/play/export/reopen workflow. |
 | Sample Lifecycle Alpha | [v0.3.0-alpha.2](release-notes/v0.3.0-alpha.2.md): sparse sample identities; Clear, exact-slot population, Duplicate, Move/Swap; canonical navigation; explicit editable-copy planning; document-replacement/export safety. |
+| Playback & Composition Foundation Alpha | [v0.5.0-alpha.1](release-notes/v0.5.0-alpha.1.md) ships the qualified XM playback and composition foundations, with canonical Undo and live editable pattern Loop. |
 
-## Phase 2 — XM Playback, Effects & Backend Freeze (ACTIVE)
+<a id="phase-2--xm-playback-effects--backend-freeze-active"></a>
 
-Goal: trustworthy FT2/XM semantics, C-engine output, host delivery, and usable
-composition playback before freezing the effects/backend surface.
-**XM/backend closure is not finished.** Completed foundations close their
-bounded contracts; they do not establish full command or audible parity.
+## Phase 2 — XM Playback, Effects & Backend Freeze
+
+The v0.5 alpha ships qualified XM semantics, C-engine rendering, CoreAudio
+delivery and composition playback. The [closure matrix](ft2-xm-closure-matrix.md)
+records the bounded contracts, retained differences and remaining compatibility
+work.
 
 ### Completed milestones
 
@@ -77,7 +78,7 @@ bounded contracts; they do not establish full command or audible parity.
   volume-sustain flag, preserving volume Lxx and G06. Bounded G40 is closed;
   [logical pan release](design/xm-reset-output-ramp.md#intentional-logical-pan-sustain-release)
   is an intentional difference accepted through merged #563. Broader
-  pan-envelope parity and release qualification remain open.
+  pan-envelope parity remains open.
 - Bounded G31 volume Q8 arithmetic is closed with direct/carried and both-rate
   delivery/reference/performance verification. Bounded volume-Lxx loop/end
   positioning is closed by PR #538 and its specific performance exception.
@@ -86,8 +87,7 @@ bounded contracts; they do not establish full command or audible parity.
   preserves VTX's first-value reset and is CLOSED through merged #564.
   The independently accepted [before-first Lxx policy](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx)
   preserves first-value holding and authored point/slope arrival; bounded
-  codification is CLOSED through merged #565. Integrated resource and release
-  gates stay open under their own thresholds.
+  codification is CLOSED through merged #565.
 - Instrument-only default restoration and ordinary note-only exact-keymap
   routing/state carry are implemented without fabricated sources or fallback.
 - G01 sample-header/channel-volume ownership consumes song output once.
@@ -199,7 +199,7 @@ bounded contracts; they do not establish full command or audible parity.
   hashes. Both unchanged physical Debug lifecycle tests passed. Fresh ordinary
   Release processes at 44.1 and 48 kHz delivered nonzero host output and retired
   cleanly. This targeted revalidation credits the existing #583 native seal.
-  Full integrated qualification remains outstanding. Ordinary hosted CI,
+  The later C4 qualification covers the integrated build inputs. Ordinary hosted CI,
   ROWSTACK1 and reduced scopes follow the [workload policy](design/native-ci-workload-recommendation.md)
   and [manual physical admission](native-qualification.md).
 - **C1 bounded independent cross-family audit is COMPLETE.** The
@@ -234,14 +234,18 @@ bounded contracts; they do not establish full command or audible parity.
   passed the focused actual-window and CoreAudio checks. Gregory confirmed
   audible playback in the packaged Apple silicon app.
 
-### Outstanding milestones
+- **Release-readiness closeout is CLOSED.** [#587](https://github.com/syncomm/voodootrackerx/pull/587)
+  merged after strict Markdown classification, ordinary hosted CI and ROWSTACK1.
+  It carries the admitted #586 product and build inputs.
 
-- **Closeout admission.** The complete documentation diff requires the
-  workload classification, ordinary hosted checks and ROWSTACK1.
-- **Release and freeze.** Gregory approves the exact release candidate,
-  authorizes the tag and accepts the signed installed app on both
-  architectures. Phase 2 completion and freeze activation follow their
-  approved gates.
+<a id="outstanding-milestones"></a>
+
+### Release closeout
+
+**Phase 2 is SHIPPED/CLOSED.** `v0.5.0-alpha.1` shipped December 26, 2026
+from the merged #587 source. Gregory accepted the signed installed distribution
+on physical Intel and Apple silicon and activated the backend freeze through
+v1.0 that day. [GitHub release](https://github.com/syncomm/voodootrackerx/releases/tag/v0.5.0-alpha.1)
 
 The bounded G38 traversal and G39 in-song 4xy/6xy/7xy/Bx interaction contracts
 are CLOSED. G39's six-family merged-source acceptance preserves G39A/B/D/E/F,
@@ -249,7 +253,7 @@ G32 composition and the event-assembly stack boundary; canonical Debug host
 controls, native arm64 CI, all 608 accepted protected pairs and original matched
 performance gates pass. See the
 [G39 acceptance ledger and exclusions](ft2-xm-closure-matrix.md#g39-phase-consumption-and-remaining-range).
-Backend freeze remains on hold. The bounded G37 live-entry contract shipped through #552.
+The bounded G37 live-entry contract shipped through #552.
 
 The bounded opt-in FT2 static pan law (G40) is **CLOSED** through merged
 [PR #533](https://github.com/syncomm/voodootrackerx/pull/533),
@@ -302,7 +306,7 @@ on physical Apple silicon with the built-in output route.
 The physical result covers the approved procedure. The historical virtual-driver
 interleaving and exclusive cause of the hosted stalls remain unresolved.
 [Issue #566](https://github.com/syncomm/voodootrackerx/issues/566) remains open
-for nonblocking hosted monitoring. Backend freeze and v0.5 remain HOLD.
+for nonblocking hosted monitoring within the qualified physical scope.
 
 ### Current target / exit gate
 
@@ -319,30 +323,33 @@ same fixture as the primary FT2 comparison, with other renderers for
 triangulation. Private evidence can prioritize work but cannot become a
 committed test or release dependency. See [audio-comparison.md](audio-comparison.md).
 
-The C3 and C4 candidate scopes are complete on the approved build inputs.
+The C3 and C4 qualification scopes are CLOSED on the approved build inputs.
 Effects, DSP, host, real-time safety, and editor contracts use separately
 scoped PRs.
 
-After C4 and packaging admission, the release-readiness Markdown PR requires the
-strict Markdown scope decision, ordinary hosted CI, and ROWSTACK1. Verify that
-its product build inputs match the qualified candidate. Gregory merges the
-closeout and authorizes the annotated tag on the verified source. The existing
-tag workflow builds, signs, notarizes, staples, checks and publishes the
-universal DMG. Verify the signed distributed artifact and an installed app on
-physical Intel and native Apple silicon. Publication and freeze activation
-require Gregory's explicit acceptance.
+The release-readiness change met the strict Markdown scope decision, ordinary
+hosted CI and ROWSTACK1. Its product build inputs match the qualified candidate.
+The annotated tag identifies the verified merged source. The tag workflow
+built, signed, notarized, stapled, verified and published the universal DMG.
+The distributed artifact and installed app were verified on physical Intel and
+native Apple silicon. Gregory's explicit acceptance of the signed installed
+distribution closes Phase 2 release qualification.
+[Release workflow](https://github.com/syncomm/voodootrackerx/actions/runs/51919879483/attempts/2)
 
-After activation, playback and backend semantics and ownership stay frozen
-through v1.0. A demonstrated, reproducible critical defect requires Gregory's
-explicit approval and focused full qualification before changes to the frozen
-contract. UI and document composition work continues through the Swift/C
-boundaries. Any proposed channel output control first checks existing APIs.
-A frozen-path extension requires a separate architecture and freeze decision.
+The backend freeze through v1.0 covers accepted playback, compatibility,
+runtime, numerical, performance and architectural contracts. Changes to frozen
+behavior or ownership require a separately approved exception. A demonstrated,
+reproducible critical defect requires Gregory's explicit approval and focused
+full qualification before changes to the frozen contract. UI and document
+composition work continues through the Swift/C boundaries. Any proposed channel
+output control first checks existing APIs. A frozen-path extension requires a
+separate architecture and freeze decision.
 
 The cross-family planning/performance/memory audit still owns wider resource
 work, including high variable process RSS and Q2 copied-payload pressure.
-Measured reusable VM pages do not resolve that separate residual. Phase 2/v0.5
-release qualification and backend freeze remain OPEN.
+Measured reusable VM pages leave that residual open. ADR 015 remains PROPOSED
+and physical 8 GiB qualification remains untested.
+[ADR 015](decisions/015-playback-planning-history-resource-budgets.md)
 
 Gregory owns the bounded [G39E planning exception](ft2-xm-closure-matrix.md#g39e-bxe9-and-scoped-planning-exception)
 as accepted performance debt pending the dedicated planning/performance overhaul.
@@ -363,7 +370,20 @@ and focused PR checks versus full merge/release gates while preserving required
 protected coverage. Carry this alongside planning CPU/RSS, offline PCM,
 and the cross-family audit. Change CI in a separate contract.
 
+### Immediate post-release work
+
+1. **C16-02** develops a proportionate qualification policy proposal based on
+   measured costs and production reachability. Adoption requires a separately
+   approved contract. [Qualification infrastructure](#qualification-infrastructure-simplification)
+2. **C16-03** completes operational consolidation before substantial Phase 3
+   implementation. [Operational consolidation](#post-v05--operational-consolidation-and-documentation-lifecycle)
+3. **C16-04** assesses legacy backend retirement after operational consolidation.
+   Any implementation requires separate approval. [Legacy backend assessment](#legacy-audio-backend-retirement-and-auv3-readiness)
+
 ## Phase 3 — Pattern And Song Editing
+
+After operational consolidation, direct instrument, volume and effect field
+editing is the first Phase 3 implementation.
 
 Goal: extend the working small-song composition workflow with the specific
 editing capabilities still absent, while preserving its navigation and playback.
@@ -633,7 +653,7 @@ closed and the final release gate to pass.
 
 ## Post-v0.5 — Operational Consolidation And Documentation Lifecycle
 
-After release, inventory the desktop and Tartarus checkouts, worktrees,
+In C16-03, inventory the desktop and Tartarus checkouts, worktrees,
 branches, stashes, ignored and untracked work, build output, private
 compositions and diagnostics, stable qualification ledger and seals, and
 external tools. Recheck remote ref reachability and content equivalence.
@@ -655,8 +675,7 @@ inventory and archival work until after publication.
 
 ## Post-v0.5 — Focused Architecture Simplification And Responsibility-Boundary Assessment
 
-After v0.5 release and backend freeze, preferably before substantial new editor
-or engine-boundary features, assess production reachability and ownership of
+After operational consolidation, assess production reachability and ownership of
 legacy Swift timer/note-trigger paths, the Swift reference/spec mixer and shared
 production types, the hybrid Swift/C parser, runtime/offline event application and
 state reconstruction, and preparation, diagnostics and real-time rendering.
@@ -674,7 +693,7 @@ parser unification or cosmetic cleanup.
 
 ### Qualification infrastructure simplification
 
-Review measured costs in the native executor, controller handoff and replay.
+In C16-02, review measured costs in the native executor, controller handoff and replay.
 Propose a separate reviewed contract that retains native, real-time and PCM
 checks, exact bindings, failure and reboot custody, compact independent
 replay and one approval per campaign. Preserve adverse evidence and keep
@@ -682,7 +701,7 @@ pre-release gates in force.
 
 ### Legacy Audio Backend Retirement and AUv3 Readiness
 
-Assess any remaining AVAudioPlayerNode, AVAudioUnitVarispeed and AVAudioSourceNode
+C16-04 assesses any remaining AVAudioPlayerNode, AVAudioUnitVarispeed and AVAudioSourceNode
 implementation, the retired `av_audio` environment compatibility value, the
 duplicate `c_mixer`/`c_mixer_coreaudio` identities, always-true `usesRuntimeCMixer` branches,
 and the active AVAudioEngine sample-rate probe. Distinguish unreachable legacy
@@ -692,21 +711,19 @@ with [ADR 011](decisions/011-post-v1-auv3-tracker-instrument-direction.md)'s sha
 headless C-compatible engine and future host-driven macOS AUv3 adapter. The
 AVAudio runtime backend remains retired. AUv3 implementation remains post-v1.
 
-This post-v0.5 work is an assessment and design proposal only. Composition work
-can continue independently. Gregory approves implementation separately. The
-backend freeze through v1 permits a change to frozen behavior or ownership only
-for a reproducible critical defect with explicit approval. Backend structural
-consolidation requiring frozen implementation changes belongs after v1 or under
-an expressly approved freeze exception. Non-backend work can be considered
-separately. Checkout, worktree, stash and evidence consolidation is a separate
-post-release housekeeping activity.
+Legacy backend retirement and duplicate-path consolidation require separate
+implementation approval after the assessment. The v1.0 freeze permits changes
+to frozen behavior or ownership for a reproducible critical defect with explicit
+approval and focused full qualification. Backend structural consolidation that
+touches frozen implementation belongs after v1.0 or under an expressly approved
+freeze exception.
 
 ## Post-v0.5, pre-v1 — Composition and Performance Usability
 
 Prioritize these separately approved design/implementation candidates after
 v0.5. The [C3 acceptance report](reports/v0.5.0-alpha.1-composition-acceptance.md)
-records the observed composition usability boundaries. C4 and the release
-and freeze gates retain their existing scope.
+records the observed composition usability boundaries. The
+[Phase 2 exit gate](#current-target--exit-gate) owns the freeze through v1.0.
 
 1. **Graphical keymap assignment and ownership-boundary resizing.** Select a
    represented sample and visually assign notes without repeated range dialogs.

@@ -95,7 +95,8 @@ applies until the policy cutover; historical failed artifacts remain evidence.
 
 Musical acceptance where applicable and maintainer review/merge remain required.
 Strict global idle/cold and VTX-D1-001 retain their own gates. #566 remains OPEN.
-Backend freeze and v0.5 remain HOLD.
+The [Phase 2 exit gate](roadmap.md#current-target--exit-gate) records the v0.5
+publication and backend freeze status.
 
 ## Controller phase binding
 

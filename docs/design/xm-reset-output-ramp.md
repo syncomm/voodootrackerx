@@ -70,8 +70,8 @@ scheduling. Voice order, output interpolation and the generic gain/pan path
 retain their existing behavior. The original exact test assertions were preserved;
 arbitrary multi-voice Float32 sums remain non-associative.
 
-Separately **OPEN** obligations include broader host/offline mode/rate qualification,
-remaining G36–G41 boundaries, pan/envelope/volume-Lxx/
+At G05 qualification, separate open obligations included broader host/offline
+mode/rate qualification, remaining G36–G41 boundaries, pan/envelope/volume-Lxx/
 cold boundaries, the absent-keymap Policy B adapter gap, callback RT-safety
 (`VTX-D1-001`), anonymized 021's approximately 1.9 s first-Play debt,
 performance/memory attribution and the integrated Phase 2 freeze gate.
@@ -199,8 +199,7 @@ R00 overlaps faster than the 5 ms tail. Matched profile, gain and unshifted PCM1
 comparisons agree exactly for the bounded primary controls. Existing no-E9/R
 controls remain unchanged. G35 ordinary EEx remains CLOSED.
 G38A/G38B close bounded traversal policy. The separate bounded live-entry
-contract under #516 is CLOSED through #552. Integrated resource and release
-qualification remains OPEN.
+contract under #516 is CLOSED through #552. Broader resource work remains open.
 
 ### Finite post-song envelope targets
 
@@ -252,9 +251,9 @@ differences of medians do not establish causal attribution.
 The exception expired at #574's merge. The failed measurements remain evidence
 of that repair's performance. The later planning work in merged
 [#575](https://github.com/syncomm/voodootrackerx/pull/575) restored all three
-registered median gates. Whole-process retained and peak resource evidence,
-audible/host delivery and the unchanged registered gates remain mandatory on the
-final integrated release candidate. Backend freeze and v0.5 remain HOLD.
+registered median gates. Final integrated qualification required whole-process
+retained and peak resource evidence, audible/host delivery and the unchanged
+registered gates. [Phase 2 exit gate](../roadmap.md#current-target--exit-gate)
 
 ### Bounded musical-study numerical difference
 
@@ -406,7 +405,6 @@ a 1.92-second original musical example. Reference artifacts remain external.
 This bounded contract is CLOSED through merged
 [#562](https://github.com/syncomm/voodootrackerx/pull/562), with local
 Debug/optimized Release, reference, public-output and actual-host qualification.
-Phase 2/v0.5 stays HOLD.
 
 ### Intentional logical pan sustain release
 
@@ -414,8 +412,9 @@ Phase 2/v0.5 stays HOLD.
 decision to preserve VTX: a held enabled pan sustain keeps its position/value on
 the release tick and advances into the authored tail on the next canonical tick.
 The narrow policy is CLOSED through merged
-[#563](https://github.com/syncomm/voodootrackerx/pull/563). Broader integrated
-pan/output qualification and v0.5 remain open.
+[#563](https://github.com/syncomm/voodootrackerx/pull/563). The
+[closure matrix](../ft2-xm-closure-matrix.md#open-and-retained-difference-inventory)
+tracks remaining pan/output compatibility differences.
 
 Reference observation record **PAN-SR v1** uses the pinned ft2-clone
 `87be42543dac82cf802b5bddad917bda62ace131` loader, tick dispatcher and mixer.

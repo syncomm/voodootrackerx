@@ -53,8 +53,7 @@ playback support.
 order/row before preparation. Explicit user-pattern Loop carries executed state
 and source births through bounded native batches under the closed
 [#516 contract](design/user-pattern-loop-continuation.md). G38B owns the
-current-pattern and implicit row-0 policy. Broader resource and release gates
-remain open.
+current-pattern and implicit row-0 policy. Broader resource work remains open.
 
 **Tuning:** Linear and Amiga are the two XM tuning systems; they affect how notes and pitch slides are tuned.
 
@@ -259,10 +258,10 @@ source order/continuation and the 256/4096 native limits. G35 ordinary EEx now
 uses that foundation under the bounded contract below. High variable process RSS
 remains broader historical debt owned by the post-G41 planning/memory audit.
 The closed [#516 contract](design/user-pattern-loop-continuation.md) records
-its mixed resource profile. Whole-process memory and performance remain subject
-to the [integrated release gates](roadmap.md#current-target--exit-gate). The
-proposed [8 GiB study](decisions/015-playback-planning-history-resource-budgets.md)
-remains deferred.
+its mixed resource profile. C4 characterized whole-process memory and verified
+the registered startup gates for v0.5. The proposed
+[8 GiB study](decisions/015-playback-planning-history-resource-budgets.md)
+remains deferred. [Phase 2 exit gate](roadmap.md#current-target--exit-gate)
 
 Each effect-family slice uses the smallest sufficient project-generated public
 XM fixture and a deterministic automated regression. An ft2-clone WAV rendered
@@ -368,7 +367,7 @@ Bounded G37 cold live entry is **CLOSED** under the merged
 [#516 contract](design/user-pattern-loop-continuation.md).
 Explicit user Loop
 retains E6 state across batch splits and starts a new pattern-local occurrence at
-natural wrap; E64 never selects a preceding pattern. Wider release gates remain open.
+natural wrap. E64 never selects a preceding pattern.
 
 ### E3x glissando control
 
@@ -837,7 +836,6 @@ bounded VTX composition policy** after maintainer acceptance and merged
 [PR #507](https://github.com/syncomm/voodootrackerx/pull/507); issue #488 is closed.
 Bounded G39 interactions are closed under the
 [six-family acceptance ledger](ft2-xm-closure-matrix.md#g39-phase-consumption-and-remaining-range).
-Approved reference differences and eventual backend freeze remain separate boundaries.
 
 ### Shared Volume-Slide Memory Contract
 
@@ -1109,7 +1107,7 @@ support alone does not close these domains:
   E60 lookup. The [#516 contract](design/user-pattern-loop-continuation.md)
   implements that cold origin in live preparation and explicit user Loop, with
   bounded executed-state/source continuation and protected full-plan controls.
-  The bounded contract is closed. Broader resource and release gates remain open.
+  The bounded contract is closed. Broader resource work remains open.
   G38B closes the bounded pattern-local and safety policy above: prior-pattern
   E60 cannot suppress the current implicit origin; counters and natural entry
   stay local. FT2 inherited numeric offsets and stale entry are intentional

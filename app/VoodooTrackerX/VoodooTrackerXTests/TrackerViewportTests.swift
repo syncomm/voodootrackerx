@@ -117,6 +117,7 @@ final class TrackerViewportTests: XCTestCase {
     func testMutationKeyDownRoutesRepeatAwareEditInputsWithoutTextInsertion() {
         let textView = PatternTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
         textView.string = "    ... .. .. ..."
+        textView.isEditable = false
         var inputs = [PatternEditInput]()
         textView.editInputHandler = { input in
             inputs.append(input)
@@ -131,6 +132,20 @@ final class TrackerViewportTests: XCTestCase {
         textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 51, characters: "\u{8}", isARepeat: true))
         textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 117, characters: "\u{7F}"))
         textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 117, characters: "\u{7F}", isARepeat: true))
+        textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 6, characters: "Z", modifierFlags: .shift))
+        textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 0, characters: "a"))
+        textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 47, characters: "."))
+        textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 117, characters: "\u{7F}", modifierFlags: .function))
+        let characterEdits: [(UInt16, String)] = [(6, "z"), (50, "`"), (47, "."), (0, "a")]
+        for modifier: NSEvent.ModifierFlags in [.command, .control, .option, .function] {
+            for (code, character) in characterEdits {
+                textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: code, characters: character, modifierFlags: modifier))
+            }
+        }
+        for modifier: NSEvent.ModifierFlags in [.command, .control, .option] {
+            textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 51, characters: "\u{8}", modifierFlags: modifier))
+            textView.keyDown(with: makeTrackerKeyDownEvent(keyCode: 117, characters: "\u{7F}", modifierFlags: modifier))
+        }
 
         XCTAssertEqual(inputs, [
             .noteKey("z", isRepeat: false),
@@ -141,6 +156,10 @@ final class TrackerViewportTests: XCTestCase {
             .repeatedClearField,
             .clearField,
             .repeatedClearField,
+            .noteKey("Z", isRepeat: false),
+            .hexDigit(10),
+            .clearField,
+            .clearField,
         ])
         XCTAssertEqual(textView.string, "    ... .. .. ...")
     }

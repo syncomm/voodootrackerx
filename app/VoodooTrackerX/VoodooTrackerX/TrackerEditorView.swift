@@ -641,11 +641,14 @@ struct PatternCursor: Equatable {
 }
 
 final class PatternTextView: NSTextView {
+    private static let protectedEditModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
     var navigationHandler: ((PatternNavigationCommand) -> Void)?
     var editInputHandler: ((PatternEditInput) -> Bool)?
-    var noteKeyReleaseHandler: ((Character) -> Bool)?
+    var notePreviewTokenProvider: (() -> EditorNoteAuditionPreviewToken?)?
+    var noteKeyReleaseHandler: ((EditorNoteAuditionPreviewToken) -> Bool)?
     var transportShortcutHandler: (() -> Bool)?
     var wheelNavigationHandler: ((CGFloat) -> Void)?
+    private var heldNotePreview: (keyCode: UInt16, token: EditorNoteAuditionPreviewToken)?
     private var preciseVerticalWheelAccumulator: CGFloat = 0
     var theme = TrackerTheme.legacyDark
     var dividerCharacterIndices = [Int]() {
@@ -706,17 +709,32 @@ final class PatternTextView: NSTextView {
             }
             super.keyDown(with: event)
         case 51, 117:
+            // Preserve physical Delete (including Fn-Delete); modified shortcuts belong to AppKit.
+            guard event.modifierFlags.intersection(Self.protectedEditModifiers).isEmpty else {
+                super.keyDown(with: event)
+                return
+            }
             let input: PatternEditInput = event.isARepeat ? .repeatedClearField : .clearField
             if editInputHandler?(input) == true {
                 return
             }
             super.keyDown(with: event)
         default:
+            guard event.modifierFlags.intersection(Self.protectedEditModifiers.union(.function)).isEmpty else {
+                super.keyDown(with: event)
+                return
+            }
             if let characters = event.charactersIgnoringModifiers, let character = characters.first {
-                if PatternEditEngine.isTrackerNoteKey(character),
-                   editInputHandler?(.noteKey(character, isRepeat: event.isARepeat)) == true {
-                    return
-                } else if PatternEditEngine.isKeyOffKey(character) {
+                if PatternEditEngine.isTrackerNoteKey(character) {
+                    let priorToken = notePreviewTokenProvider?()
+                    let handled = editInputHandler?(.noteKey(character, isRepeat: event.isARepeat)) == true
+                    if !event.isARepeat, let token = notePreviewTokenProvider?(), token != priorToken,
+                       token.keyIdentity == EditorNoteAuditionKeyIdentity(trackerKey: character) {
+                        heldNotePreview = (event.keyCode, token)
+                    }
+                    if handled { return }
+                }
+                if PatternEditEngine.isKeyOffKey(character) {
                     let input: PatternEditInput = event.isARepeat ? .repeatedKeyOff : .keyOff
                     if editInputHandler?(input) == true {
                         return
@@ -736,11 +754,10 @@ final class PatternTextView: NSTextView {
     }
 
     override func keyUp(with event: NSEvent) {
-        if let characters = event.charactersIgnoringModifiers,
-           let character = characters.first,
-           PatternEditEngine.isTrackerNoteKey(character),
-           noteKeyReleaseHandler?(character) == true {
-            return
+        // Release the admitted physical key's exact preview generation, even if its modifiers changed.
+        if let heldNotePreview, heldNotePreview.keyCode == event.keyCode {
+            self.heldNotePreview = nil
+            if noteKeyReleaseHandler?(heldNotePreview.token) == true { return }
         }
         super.keyUp(with: event)
     }

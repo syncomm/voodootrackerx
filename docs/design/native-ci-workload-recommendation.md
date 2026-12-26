@@ -89,9 +89,11 @@ remain required. `pipefail` preserves native failures while retaining `native.lo
 Evidence upload uses `always()`, including source and classification receipts.
 Physical admission preserves the same full workload and independently pinned
 verification. Strict global idle/cold qualification and VTX-D1-001 remain separate;
-#566 remains OPEN and freeze/v0.5 remain HOLD. A relevant failure is never converted
-to a Markdown exemption. Preserve and assess hosted red evidence without claiming
-sole environmental cause, automatic fallback or retry-until-green.
+#566 remains OPEN. A relevant failure is never converted to a Markdown exemption.
+Preserve and assess hosted red evidence without claiming sole environmental
+cause, automatic fallback or retry-until-green. The
+[Phase 2 exit gate](../roadmap.md#current-target--exit-gate) records the v0.5
+publication and backend freeze status.
 
 Ordinary hosted Debug retains both actual DefaultOutput checks in
 `LoopEngineLifecycleTests`. The same named methods run in physical Debug ASan

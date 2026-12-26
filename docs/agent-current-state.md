@@ -10,10 +10,10 @@ current design documents, tests, and redistribution-safe project fixtures.
 
 ## Shipped baseline
 
-The shipped baseline is `v0.3.0-alpha.2 — Sample Lifecycle Alpha`. Its scope and
-verification are closed; do not reopen the release or reconstruct its PR
-history in active context. See the
-[release notes](release-notes/v0.3.0-alpha.2.md) for historical release detail.
+The shipped baseline is `v0.5.0-alpha.1 — Playback & Composition Foundation
+Alpha`. The universal macOS 26+ DMG was published December 26, 2026.
+[GitHub release](https://github.com/syncomm/voodootrackerx/releases/tag/v0.5.0-alpha.1)
+· [Release notes](release-notes/v0.5.0-alpha.1.md)
 
 VTX remains an alpha-quality, native AppKit XM-style tracker. The VTX 1.0 goal is
 a self-contained sample/instrument composition workflow, not a DAW or plug-in
@@ -40,9 +40,10 @@ The release packaging contract is admitted through
 qualification is CLOSED on its build inputs. The paired Linear and loaded
 Amiga studies use the accepted exact signed PCM16 policy. Both native slices
 passed packaged transport and host-delivery checks, and Gregory confirmed
-audible playback in the packaged Apple silicon app. The
-[roadmap](roadmap.md#current-target--exit-gate) owns the remaining release
-approval and freeze gates.
+audible playback in the packaged Apple silicon app. Gregory accepted the signed
+installed distribution on physical Intel and Apple silicon on December 26, 2026.
+Phase 2 release qualification is CLOSED and the backend freeze is active through
+v1.0. [Phase 2 exit gate](roadmap.md#current-target--exit-gate)
 
 ## Runtime and audio
 
@@ -81,8 +82,8 @@ approval and freeze gates.
   One active batch and at most one preparing/ready successor share the existing
   preparation worker. Numeric event/source IDs retain their existing meanings.
   The [bounded continuation contract](design/user-pattern-loop-continuation.md)
-  is CLOSED. The larger resource design in ADR 015 remains PROPOSED. Its 8 GiB
-  study remains deferred and Phase 2 release gates remain open.
+  is CLOSED. The larger resource design in ADR 015 remains PROPOSED. Physical
+  8 GiB qualification remains untested.
 - Compatible editable Loop revisions coalesce and enter at the first safe
   eligible natural boundary under measured readiness/fallback guards, retaining
   actual executed state. Native acknowledgement owns the admitted revision;
@@ -530,8 +531,7 @@ approval and freeze gates.
   host proofs qualify those cases.
   [Bounded G39 in-song interactions are CLOSED](ft2-xm-closure-matrix.md#g39-phase-consumption-and-remaining-range):
   merged-source six-family acceptance and native arm64 CI qualify the contract.
-  G40/G41 and #516 retain their separate sequence.
-  No backend freeze is claimed.
+  G40/G41 and #516 have their own recorded qualification scopes.
 - G39D closes bounded Bx + 3xx/5xy dispatch and ordered physical delivery.
   Bx runs before tone on each real nonzero tick; final tone output owns the G32
   physical ordinary-intent latch on later automatic-only ticks. Both causal
@@ -576,8 +576,8 @@ approval and freeze gates.
   exclusive new-offset admission remain unchanged. The
   [integrated evidence and limits](ft2-xm-closure-matrix.md#g41-integrated-sample-lifecycle)
   distinguish fresh conformance probes from 56 historical-only controls and
-  historical performance/host evidence. Broader runtime/offline parity and
-  final backend/release qualification remain OPEN.
+  historical performance/host evidence. Broader runtime/offline parity remains
+  open outside the qualified release scope.
 - Editor audition uses a persistent preview stream isolated from song playback.
   Audible release and replacement use a bounded 2 ms stereo transition.
   The next note attacks in the first eligible callback. Context invalidation
@@ -747,8 +747,11 @@ Nonzero Fxx timing and the supported Linear/Amiga portamento units are corrected
 The [closure matrix](ft2-xm-closure-matrix.md) records the qualified XM
 playback scope, intentional differences and outstanding compatibility
 boundaries. XM support classification separates implementation, FT2 closure,
-memory and mode coverage. The [roadmap](roadmap.md) owns the outstanding
-release and freeze decisions and the next composition milestones.
+memory and mode coverage. Substantial Phase 3 work follows operational
+consolidation. Direct instrument, volume and effect field editing comes first.
+Structured selection and clipboard follow, then existing-pattern length
+adjustment. Deeper instrument and sample editing is Phase 4.
+[Roadmap](roadmap.md#phase-3--pattern-and-song-editing)
 
 ## Focused context pointers
 

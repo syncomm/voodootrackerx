@@ -8,19 +8,11 @@ _VoodooTracker X_ is a modern macOS re-imagining of the classic scene trackers t
 
 ## Download
 
-Current release line: [`v0.3.0-alpha.2 — Sample Lifecycle Alpha`](https://github.com/syncomm/voodootrackerx/releases/tag/v0.3.0-alpha.2).
-See the [release notes](docs/release-notes/v0.3.0-alpha.2.md) for the supported
-workflow, validation, and current alpha boundaries.
-
-Tagged releases are published on the
-[GitHub Releases](https://github.com/syncomm/voodootrackerx/releases) page.
-Tagged releases include a versioned downloadable macOS DMG, such as
-`VoodooTrackerX-v0.3.0-alpha.2.dmg`.
-
-The first public builds are early alpha/demo builds, not 1.0 releases. The
-release workflow builds a macOS 26+ universal app for Apple silicon and Intel
-Macs (`arm64` + `x86_64`) and publishes a Developer ID signed, notarized, and
-stapled DMG for tagged releases.
+[`v0.5.0-alpha.1 — Playback & Composition Foundation Alpha`](https://github.com/syncomm/voodootrackerx/releases/tag/v0.5.0-alpha.1)
+ships as a Developer ID signed and notarized universal app for macOS 26 or later
+on Apple silicon and Intel. The downloadable disk image carries the notarization
+ticket. [Download VoodooTrackerX-v0.5.0-alpha.1.dmg](https://github.com/syncomm/voodootrackerx/releases/download/v0.5.0-alpha.1/VoodooTrackerX-v0.5.0-alpha.1.dmg)
+· [Release notes](docs/release-notes/v0.5.0-alpha.1.md)
 
 ## Try It With Tracker Modules
 
@@ -50,11 +42,10 @@ Some archives include formats VoodooTracker X does not currently support.
 
 ## Current Status
 
-The v0.5 milestone brings together VoodooTracker X’s XM playback foundation
-for the Playback & Composition Foundation Alpha. The next development phase
-focuses on composition, starting with pattern and song editing before deeper
-instrument and sample tools. See the [v0.5 candidate notes](docs/release-notes/v0.5.0-alpha.1.md)
-and [roadmap](docs/roadmap.md).
+The shipped alpha pairs qualified XM playback with composition, editable pattern
+Loop, Undo and export. Pattern and song editing is the next product phase. It
+starts with direct instrument, volume and effect field entry before deeper
+instrument and sample tools. [Roadmap](docs/roadmap.md)
 
 ## Known Limitations
 
@@ -96,12 +87,7 @@ For XM files, use `File > Open...` and inspect the read-only tracker grid.
 Basic navigation uses `Up`/`Down`, `Page Up`/`Page Down`, `Home`/`End`, and
 `Left`/`Right`.
 
-By default, runtime playback uses the CoreAudio-hosted C mixer.
-`VTX_AUDIO_BACKEND=c_mixer` and `VTX_AUDIO_BACKEND=c_mixer_coreaudio`
-explicitly select the same CoreAudio host. `VTX_AUDIO_BACKEND=av_audio` is
-retired and falls back to the CoreAudio default with a diagnostic fallback
-reason. Unknown values also fall back to the CoreAudio default and are reported
-in diagnostics.
+Playback uses the C mixer hosted by the CoreAudio DefaultOutput Audio Unit.
 
 ## Developer Audio Comparison
 
@@ -124,7 +110,7 @@ render/export measurements.
 - [docs/design/parsed-xm-to-c-mixer-adapter.md](docs/design/parsed-xm-to-c-mixer-adapter.md) - bounded parsed-XM-to-C-mixer adapter design and non-goals.
 - [docs/decisions/](docs/decisions) - architecture decision records, including the software mixer transition and C mixer boundary.
 - [ADR 012](docs/decisions/012-from-scratch-instrument-sample-composition-model.md) - from-scratch instrument, sample, import, mapping, lifecycle, and release contract.
-- [v0.3.0-alpha.2 release notes](docs/release-notes/v0.3.0-alpha.2.md) - current Sample Lifecycle Alpha scope, validation, and limitations.
+- [v0.3.0-alpha.2 release notes](docs/release-notes/v0.3.0-alpha.2.md) - shipped Sample Lifecycle Alpha scope, validation, and limitations.
 - [v0.3.0-alpha.1 release notes](docs/release-notes/v0.3.0-alpha.1.md) - shipped From-Scratch Composition Alpha scope and limitations.
 - [docs/tracker-behavior-spec.md](docs/tracker-behavior-spec.md) - tracker viewport and editor behavior rules.
 - [docs/testing.md](docs/testing.md) - local build/test commands, fixture rules, parser smoke tests, and golden snapshot workflow.

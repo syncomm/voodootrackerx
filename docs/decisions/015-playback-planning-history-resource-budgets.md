@@ -406,10 +406,13 @@ need their own reader/value proof and allocation accounting; a streaming spike
 needs its own ID/frontier/physical-state proof. Neither is silently bundled into
 origin correctness, callback safety, effect semantics or AU preparation.
 
-**NO-GO:** no architecture accepted; no live-origin fix or callback change; #516
-and Phase 2 resource/release gates remain open. No runtime/test/roadmap/AGENTS or
-other ADR changes, benchmark campaign, commit, PR, issue mutation, push or merge
-is authorized by this document.
+**November 9, 2026 assessment — NO-GO.** The assessment selected no architecture
+and authorized no live-origin fix or callback change. At that point #516 and
+Phase 2 resource and release gates were open. The
+[Phase 2 exit gate](../roadmap.md#current-target--exit-gate) records the current
+release and resource status. This proposal authorizes no runtime, test, roadmap,
+AGENTS or other ADR changes, benchmark campaign, commit, PR, issue mutation,
+push or merge.
 
 ## 10. Living decision log
 

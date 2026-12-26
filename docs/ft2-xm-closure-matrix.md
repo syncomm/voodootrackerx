@@ -10,7 +10,7 @@ scope at the admitted
 [#586 tree](https://github.com/syncomm/voodootrackerx/pull/586).
 The original audit at `7ec40947af0e15a22a8ec7227ac88c535714bef6` remains
 historical evidence. The [roadmap](roadmap.md#current-target--exit-gate)
-owns remaining release and freeze gates.
+records the shipped v0.5 release and backend freeze status.
 
 The target is loaded original FT2/XM with exact instrument/keymap/sample identity,
 including declared empty routes, Linear mode and the loaded Amiga paths below.
@@ -61,7 +61,7 @@ The mixed resource profile retains its original scope. C4 characterizes
 the merged candidate against the registered startup gates and measures
 native process memory. ADR 015 stays PROPOSED with the physical 8 GiB
 study deferred. Historical proof rows retain their original verification
-scope. The [roadmap](roadmap.md#current-target--exit-gate) governs the release gates.
+scope.
 
 Each row closes only its stated scope. Detailed numerical/source proof remains linked below.
 
@@ -79,7 +79,7 @@ Each row closes only its stated scope. Detailed numerical/source proof remains l
 | G34 Txy tremor | Closed | Tremor alternates audible and muted output with remembered timing, without changing base volume or restarting the sample. | [Tremor tests](../tests/vtx_render_bounded_xm/TremorTests.swift); [Detailed G34 verification](#proof-g34-txy-tremor) |
 | G36 E3x glissando | Closed | Glissando quantizes audible tone slides while preserving continuous pitch state. The bounded live selected-origin contract is closed separately through #552. | [Glissando tests](../tests/vtx_render_bounded_xm/GlissandoTests.swift); [Detailed G36 verification](#proof-g36-e3x-glissando) |
 | G37A initial/default-origin E6x slice | Closed | Initial/default-origin and direct cold-range loops work. The live selected-order consumer has separate bounded acceptance through #552. | [Initial loop-state tests](../tests/vtx_render_bounded_xm/ImplicitPatternLoopTests.swift); [Detailed G37A verification](#proof-g37a-initial-default-origin-e6x-slice) |
-| G37 cold live entry and explicit user Loop | Closed | Cold selected-origin preparation, executed state/source continuation and C-head transport are accepted through merged #552. C4 measured the admitted candidate. The roadmap owns final release acceptance. | [Bounded #516 contract](design/user-pattern-loop-continuation.md); [ordinary continuation](design/ordinary-cold-start-continuation.md); [traversal policy](xm-effect-support.md#bounded-g38b-pattern-local-loop-and-traversal-policy) |
+| G37 cold live entry and explicit user Loop | Closed | Cold selected-origin preparation, executed state/source continuation and C-head transport are accepted through merged #552. C4 measured the admitted candidate. | [Bounded #516 contract](design/user-pattern-loop-continuation.md); [ordinary continuation](design/ordinary-cold-start-continuation.md); [traversal policy](xm-effect-support.md#bounded-g38b-pattern-local-loop-and-traversal-policy) |
 | G35 ordinary EEx | Closed | Ordinary pattern delay extends real tick dispatch without re-entering the row; unusual release combinations remain separate. | [Pattern-delay tests](../tests/vtx_render_bounded_xm/PatternDelayTests.swift); [Detailed G35 verification](#proof-g35-ordinary-eex) |
 | G38A local pending-position precedence | Closed | Combined jump, break, loop and delay commands preserve channel-ordered traversal and source frames. | [Traversal-precedence tests](../tests/vtx_render_bounded_xm/TraversalPrecedenceTests.swift); [Detailed G38A verification](#proof-g38a-local-pending-position-precedence) |
 | G38B pattern-local composition and safe traversal | Closed | Pattern-local loop counters and safe traversal bounds are verified; intentional reference inheritance differences are documented. | [Pattern-local loop tests](../tests/vtx_render_bounded_xm/ImplicitPatternLoopTests.swift); [Detailed G38B verification](#proof-g38b-pattern-local-composition-and-safe-traversal) |
@@ -268,7 +268,7 @@ The sections below retain detailed proof and historical measurement scope. Prima
 
 Merged [PR #538](https://github.com/syncomm/voodootrackerx/pull/538) closes bounded volume-Lxx loop/end positioning. Merged [PR #539](https://github.com/syncomm/voodootrackerx/pull/539) closes fresh enabled-volume initialization before a nonzero first point; source birth/cursor remain independent. The [warm-reset policy](design/xm-reset-output-ramp.md#intentional-warm-volume-reset) is CLOSED through merged [PR #564](https://github.com/syncomm/voodootrackerx/pull/564). The independently accepted [before-first Lxx policy](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx) intentionally holds the first value and reaches its authored point/slope. Its bounded codification is CLOSED through merged [PR #565](https://github.com/syncomm/voodootrackerx/pull/565). `XMWarmVolumeEnvelopeTests`, `XMColdVolumeEnvelopeTests`, `XMVolumeLxxLoopEndTests` and runtime-core guards retain both-mode/rate exact-state/window controls. Pan and integrated release obligations remain separate.
 
-Gregory accepted #539's exact-patch, time-limited performance exception. The disclosed public-heavy planning mean is +27.230 ms (95% CI [+2.921,+55.486]); the proposed +25 ms equivalence bound was not established. The RSS margin is also a proposal, not a standing standard. Original absolute startup/planning gates, RSS characterization and optimized native arm64 runtime execution remain for integrated Release qualification. That historical exception expired at the integrated planning/performance/RSS overhaul or earlier producer change and transferred to no other patch. Native arm64 Debug CI and optimized arm64 execution are separate evidence. The bounded #516 contract is closed through #552. Integrated resource and backend-freeze gates remain open.
+Gregory accepted #539's exact-patch, time-limited performance exception. The disclosed public-heavy planning mean is +27.230 ms (95% CI [+2.921,+55.486]); the proposed +25 ms equivalence bound was not established. The RSS margin is also a proposal, not a standing standard. This evidence left the original absolute startup/planning gates, RSS characterization and optimized native arm64 runtime execution to integrated Release qualification. That historical exception expired at the integrated planning/performance/RSS overhaul or earlier producer change and transferred to no other patch. Native arm64 Debug CI and optimized arm64 execution are separate evidence. The bounded #516 contract is closed through #552.
 
 ### G41 bounded offset admission and shared ping-pong geometry
 
@@ -332,8 +332,9 @@ coordinate 4 and returns to cursor 3/direction +1 after 12 half-frame steps.
 These probes consume the actual shared C core, not device capture or a new FT2
 reference extraction. G41C's historical host/reference evidence above is credited
 only within its original scope. The 56 unavailable historical controls remain
-NOT RERUN; no fresh 608-case pass is claimed. Post-song transport tails,
-performance/RT hardening and final release acceptance retain their own gates.
+NOT RERUN; no fresh 608-case pass is claimed. At G41 qualification, post-song
+transport tails, performance/RT hardening and final release acceptance had
+separate gates.
 The accepted [musical-study tables](design/xm-musical-study-pcm16-coordinates.md)
 apply to their exact PCM16 comparisons. The
 [roadmap](roadmap.md#physical-idle-and-cold-start-qualification) records the
@@ -535,7 +536,7 @@ finite-tail correction subsequently closed through #574. The C4 disposition
 for the two public musical studies is recorded in the
 [exact signed PCM16 policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference).
 G40, G41, the bounded #516 contract and callback safety have their respective
-acceptance boundaries. The roadmap owns the remaining release gates.
+acceptance boundaries.
 
 ### Decision inputs and current status
 

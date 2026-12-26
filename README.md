@@ -22,20 +22,6 @@ release workflow builds a macOS 26+ universal app for Apple silicon and Intel
 Macs (`arm64` + `x86_64`) and publishes a Developer ID signed, notarized, and
 stapled DMG for tagged releases.
 
-## For Build Beyond Attendees
-
-VoodooTracker X is a real tracker project in early alpha form. Download the
-latest release DMG from GitHub Releases or build from source, then try it with
-public XM/MOD tracker modules. Expect an alpha-quality app that can open,
-display, and play supported modules. The current from-scratch workflow can
-create instruments, generate or import samples, assign multisample note ranges,
-compose patterns and orders, export XM, reopen the result, and render WAV/M4A
-audio. It also supports stable sparse sample identities, Clear, exact-slot
-repopulation, Duplicate, Move, and Swap, plus coherent multi-pattern navigation. Supported
-Linear-table XM modules can become exact or Profile-v1 normalized untitled
-editable copies; unavailable conversions explain why they cannot proceed.
-Loaded source modules remain read-only and untouched.
-
 ## Try It With Tracker Modules
 
 Good public places to look for tracker modules:
@@ -64,153 +50,30 @@ Some archives include formats VoodooTracker X does not currently support.
 
 ## Current Status
 
-VoodooTracker X is under active development and should not be treated as
-production-ready.
-
-Current release line: `v0.3.0-alpha.2 — Sample Lifecycle Alpha`. Its
-implementation is complete, the final release gate is `GO`, and the release is
-shipped. See the
-[full release notes](docs/release-notes/v0.3.0-alpha.2.md) and
-[GitHub Releases](https://github.com/syncomm/voodootrackerx/releases).
-
-The release adds stable represented/empty S01...S16 identities, sparse XM
-persistence, exact-destination repopulation, and Clear, Duplicate, Move, and Swap
-with canonical 96-note keymap and Undo/Redo preservation. Empty allocated
-patterns stay selectable, main POS and Song / Order navigation share one
-editable authority, and live POS/PTN follow remains distinct from view-only
-pattern selection and Play Current Pattern.
-
-Loaded modules remain read-only. `File > Make Editable Copy` now reports an
-exact, Profile-v1 normalized, or unavailable plan; normalization may change the
-exported XM structure but leaves the original source untouched. Meaningful
-editable work is protected by confirmation before New or Open replacement,
-audio export rejects re-entry, Save and Save As remain disabled, and Export XM
-remains scoped to the supported VTX editable subset.
-
-What works today:
-
-- Editable blank document startup, `File > New`, and `File > Open...` for
-  supported tracker modules, with confirmation before either command replaces
-  meaningful editable work.
-- Read-only open/load flow for XM/MOD-style modules.
-- Runtime playback through the CoreAudio-hosted C mixer backend.
-- Loaded-module TIME display after adapter-plan readiness.
-- Transport Play/Stop, Loop at Play start for the selected/current pattern, and
-  `Transport > Play Current Pattern` for focused pattern audition.
-- Song / Order editor floating utility window with canonical order-list/POS
-  navigation and a paginated Pattern Bank that retains empty allocated patterns.
-- `Window > Instrument Editor` opens the fixed v1-mockup editor with selectable
-  represented instrument/sample rows, stopped-editable metadata controls, read-only
-  envelope displays, a committed-ownership strip aligned to the same visible
-  36-note range and geometry as its movable audition piano, isolated
-  computer/on-screen keyboard audition, and a stopped-editable `MAP RANGE…`
-  sheet for the selected represented sample. The full 96-note document map
-  remains canonical; loaded modules show its visible projection with mapping
-  controls disabled.
-- `Window > Sample Editor` opens a fixed HTML-mockup-aligned window
-  with a compact instrument popup bound to the same canonical instrument/sample
-  selection. Instrument changes are non-mutating/no-undo, and the selected row,
-  exact identity/metadata, efficient waveform overview, and display-only loop
-  region stay coherent for loaded and editable documents. Unnamed represented
-  samples are distinct from absent samples; FORMAT reports represented bit depth
-  and mono without claiming a source rate. In a stopped editable document, SINE
-  fills the exact selected canonical empty S01...S16 with original deterministic
-  16-bit mono looped PCM through one undoable action. Only neutral empty S01
-  initializes the all-S01 keymap. LOAD imports one WAV/WAVE, AIFF/AIF, AIFC, or
-  native FLAC into that exact empty destination or the occupied-sample flow
-  described above. Native FLAC is limited to mono/stereo 16-bit and 24-bit
-  sources; 8-bit and untested depths, Ogg-FLAC, and malformed or mismatched
-  containers are rejected. Mono skips channel choice; stereo offers Mix to
-  Mono, Left, or Right. Decode and canonical normalization run in the
-  background, then one labeled edit installs document-owned mono 16-bit PCM. LOAD remains disabled for loaded
-  modules, playback, invalid destinations, and active imports.
-  AUDITION toggles the selected sample directly at C-4 through the persistent
-  preview stream, preserving sample planning without keymap lookup or mutation.
-  CLEAR removes the represented selection in place with confirmation and exact
-  Undo/Redo. Duplicate, Move, and Swap are available from Edit for the represented
-  Sample Editor selection and preserve sparse identity and keymap meaning.
-- The audio import facade dispatches validated WAV, AIFF, AIFC, and native
-  FLAC containers to bounded decoders; every format shares one normalized,
-  value-owned candidate and commit path. FLAC tags, pictures, cues, seek
-  tables, application blocks, ReplayGain, embedded names, and loops are
-  ignored. Direct waveform/PCM editing, drag/drop, and global sample import
-  remain future work.
-- Pattern Bank single-click viewing/navigation and double-click assignment for
-  editable documents.
-- Pattern Ops `NEW`, `DUP`, and `CLEAR` for stopped editable documents.
-- Order Ops `INSERT`, `DELETE`, `DUP`, `MOVE UP`, `MOVE DOWN`, and `PTN -/+`
-  for stopped editable documents.
-- `File > Make Editable Copy` for stopped loaded read-only XM modules. Exact
-  plans transition immediately; Profile-v1 safe/inert empty-header normalization
-  also transitions without confirmation; and unavailable plans explain the safe
-  refusal. Amiga-frequency XM remains playable but cannot become an editable copy
-  because current editable documents are Linear. Every copy is untitled/in-memory,
-  leaves the source untouched, and does not claim its path. A later XM export of a
-  normalized copy uses canonical VTX structure and may differ structurally.
-- `File > Export XM...` for stopped editable documents, covering the current
-  VTX editable subset and supported existing palette/sample payloads.
-- `File > Export Audio > WAV...` for stopped loaded modules, editable
-  documents, and editable copies. Audio export is non-mutating, writes only to
-  a user-selected destination, and uses whole-song 48 kHz 32-bit Float WAV with
-  the VTX product render profile and export-boundary auto-headroom. Its progress
-  sheet supports safe cancellation and continuous weighted progress after
-  indeterminate preparation. While WAV or M4A export is active, both export
-  commands reject re-entry.
-- `File > Export Audio > M4A...` for the same stopped renderable documents.
-  It reuses the WAV product render plan and auto-headroom-scaled Float32 render,
-  then encodes AAC at a fixed 192 kbps into a user-selected `.m4a` file. It is
-  likewise non-mutating and cancellable.
-- Editable copies created with `Edit > Clear Song Data` can play entered notes
-  through the existing CoreAudio C mixer path when the copied palette has
-  playable sample payloads. During editable current-pattern Loop playback,
-  later grid edits refresh the adapter plan and become audible on a later safe
-  loop pass.
-- Tracker grid display with static highlight row behavior and keyboard
-  navigation.
-- Note entry and audition foundations for the tracker editor.
-- Selected instrument/sample preview foundations for loaded modules.
-- Public generated fixture support for parser/editor test coverage.
-- Focused parser tests, golden snapshots, and redistribution-safe fixtures.
-
-What is still future work:
-
-- Save and Save As.
-- Advanced audio export options, including pattern/order ranges, stems,
-  channel exports, PCM16 product export, bitrate/quality controls, and custom
-  export settings.
-- Full arbitrary-XM round-trip parity.
-- Full loaded-module editing.
-- Rename Sample, Move Up/Down convenience commands, square/triangle/saw/noise
-  generation, drag-to-paint/automatic keymap assignment, editable loop and
-  PCM/waveform work, and destructive processing. Loaded modules remain read-only; see
-  [ADR 012](docs/decisions/012-from-scratch-instrument-sample-composition-model.md).
-- XI instrument import/export and broader instrument lifecycle/copy workflows.
-- MIDI input and broad UI polish. AUv3 remains a post-v1.0 direction.
-- Runtime backend transition; the CoreAudio-hosted C mixer remains the current path.
-- Live Loop retargeting during active playback, loop-range editing, arbitrary
-  loop ranges, and broader tracker editing workflows.
-- Full FastTracker II, OpenMPT, or MikMod parity.
+The v0.5 milestone brings together VoodooTracker X’s XM playback foundation
+for the Playback & Composition Foundation Alpha. The next development phase
+focuses on composition, starting with pattern and song editing before deeper
+instrument and sample tools. See the [v0.5 candidate notes](docs/release-notes/v0.5.0-alpha.1.md)
+and [roadmap](docs/roadmap.md).
 
 ## Known Limitations
 
-- Early release builds are signed and notarized for distribution, but remain
-  alpha-quality software.
-- Export XM is scoped to VTX editable documents and the current editable subset;
-  Save and Save As remain disabled.
-- Export Audio supports whole-song 48 kHz 32-bit Float WAV and 192 kbps AAC in
-  an M4A container. Both use the VTX product profile, 64-row windowed render,
-  3-second tail, and export-boundary auto-headroom without the diagnostic
-  bounded-render cap. WAV remains the preferred lossless-ish diagnostic path;
-  M4A is intended for convenient sharing. Cancellation removes temporary
-  output and does not mutate or claim ownership of the source. PCM16 UI,
-  pattern/order ranges, channel/stem export, normalization, diagnostic profiles,
-  and user-selectable gain/headroom remain future work.
-- Loaded modules remain read-only by default; editable copies are explicit,
-  in-memory, and do not overwrite or own the opened source path.
-- Editing and audition features are still evolving.
-- Not all tracker formats, effects, or edge cases are guaranteed.
-- Generated/local artifacts such as DMGs, screenshots, logs, traces, WAV/M4A
-  files, and uncommitted comparison inputs are not included in the repository.
+- **Alpha release.** VoodooTracker X requires macOS 26 or later on Intel or
+  Apple silicon. The supported tracker workflow is still developing.
+- **Compatibility.** Loaded Linear and Amiga XM play read-only. Classic MOD
+  opens for metadata inspection. The
+  [XM command reference](docs/xm-effect-support.md) explains supported effects
+  and intentional FastTracker II differences.
+- **Project files.** Supported Linear XM can become an untitled editable copy.
+  Loaded Amiga stays read-only. Export XM writes the supported editable subset.
+  Save and Save As are planned. See the
+  [editable-copy rules](docs/decisions/014-loaded-xm-editable-copy-planning.md).
+- **Composition tools.** Direct instrument, volume and effect entry, block
+  editing, graphical keymap assignment and deeper envelope and sample editing
+  are planned. The [roadmap](docs/roadmap.md) also tracks live channel
+  mute and solo and more consistent Space-key transport.
+- **Audio export.** Export Audio renders whole songs at 48 kHz to Float32 WAV
+  or AAC in an M4A file. Range and stem export are future work.
 
 ## Build/Test Quick Start
 
@@ -242,22 +105,12 @@ in diagnostics.
 
 ## Developer Audio Comparison
 
-Detailed audio comparison guidance lives in
-[docs/audio-comparison.md](docs/audio-comparison.md). Developer-only comparison
-inputs and generated outputs are not repo fixtures and must not be committed,
-uploaded, copied into tests, or required by CI.
-
-XM effect support status is tracked in [docs/xm-effect-support.md](docs/xm-effect-support.md).
-
-Keep generated WAVs, JSON reports, Markdown reports, traces, screenshots, logs,
-and filled findings reports under `/tmp` or another ignored local path.
-
-Developer-only render tools do not change runtime backend selection and do not
-provide full XM song rendering.
-
-For local render/export timing comparisons, use `./scripts/bench-render.sh`.
-Plain `swift run` builds Debug by default and is not comparable to Release
-render timing.
+For local candidate and reference renders, follow
+[the audio comparison guide](docs/audio-comparison.md). Keep private inputs and
+generated audio, captures, traces and reports in approved maintainer-local
+evidence locations under `/private/tmp`. Public tests use the repository's
+redistributable fixtures. Use `./scripts/bench-render.sh` for Release
+render/export measurements.
 
 ## Documentation Map
 
@@ -281,7 +134,7 @@ render timing.
 
 - `app/` - macOS AppKit app and Xcode project.
 - `core/ModuleCore/` - core module parsing package.
-- `core/MixerCore/` - C-backed mixer core used by offline render paths.
+- `core/MixerCore/` - C-backed mixer core for runtime and offline rendering.
 - `tools/` - Swift package command tools, including `mc_dump` and `vtx_render_bounded_xm`.
 - `scripts/` - repository checks, golden-test helper, and local audio comparison utilities.
 - `tests/` - unit tests, fixtures, and golden snapshots.

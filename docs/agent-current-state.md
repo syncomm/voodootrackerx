@@ -32,8 +32,17 @@ contracts' native qualification requirements use this gate. The separate
 [physical idle and cold-start obligation](roadmap.md#physical-idle-and-cold-start-qualification)
 is **CLOSED** for the qualified product source and physical route. The historical
 hosted stalls remain in [#566](https://github.com/syncomm/voodootrackerx/issues/566)
-for nonblocking monitoring. Their cause remains unresolved. Backend freeze and
-v0.5 remain HOLD.
+for nonblocking monitoring within the qualified physical scope. The cause of
+the hosted stalls remains unresolved. The C3 composition and tracker input
+contract is CLOSED through [#585](https://github.com/syncomm/voodootrackerx/pull/585).
+The release packaging contract is admitted through
+[#586](https://github.com/syncomm/voodootrackerx/pull/586). C4 candidate
+qualification is CLOSED on its build inputs. The paired Linear and loaded
+Amiga studies use the accepted exact signed PCM16 policy. Both native slices
+passed packaged transport and host-delivery checks, and Gregory confirmed
+audible playback in the packaged Apple silicon app. The
+[roadmap](roadmap.md#current-target--exit-gate) owns the remaining release
+approval and freeze gates.
 
 ## Runtime and audio
 
@@ -96,18 +105,17 @@ v0.5 remain HOLD.
   C-owned clearing/completion remain unchanged. The bounded correction has local
   numeric/native/CoreAudio evidence in both modes/rates and Gregory's listening
   acceptance through merged #574. Its performance exception expired at merge.
-  The three registered limits apply to the planning repair and to the integrated
-  release candidate. The public study's separate 102-coordinate one-LSB sum-order
-  residual retains its exact scope through Wave C. Accumulation order stays
-  unchanged. No other coordinates, modes or rates gain a tolerance. See the
-  [tail contract](design/xm-reset-output-ramp.md#finite-post-song-envelope-targets).
+  The integrated release candidate meets the three registered planning
+  limits. The [C4 musical-study policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
+  pins exact architecture-specific PCM16 words at the enumerated coordinates,
+  including the original 102 at Linear 48 kHz.
 - During an uninterrupted planning pass, consecutive empty cells on each channel
   share one immutable control snapshot. Each occurrence keeps its position and
   diagnostic ordinal. The first empty cell after a writer captures the post-tick
   state. Full diagnostic inspection resolves empty-cell details from their
   coordinates. Exceptional details retain their complete recorded values.
   B9 qualifies this retained storage under #575. Whole-process retained memory
-  and peak construction costs remain separate release-audit measurements.
+  and peak construction costs are characterized separately in C4.
 - Runtime full row captures retire after semantic construction and before event
   materialization/sorting; ordinal ownership survives. Inspection callers can
   deliberately retain full captures. Construction polls cancellation within row,
@@ -174,12 +182,11 @@ v0.5 remain HOLD.
   deadline per displaced generation and retained physical pitch/cursor. Its bounded
   contract is closed after [PR #510](https://github.com/syncomm/voodootrackerx/pull/510),
   green CI and Gregory's listening acceptance. G21's bounded offline E9/Rxy
-  retirement uses this same native policy. The qualified 48 kHz VTX public
-  musical study has a separate BOUNDED-NUMERICAL-DIFFERENCE of at most one PCM16
-  LSB from Float32 summation order after runtime slot reuse. Broader host/offline
-  mode/rate qualification remains OPEN; #512's fixed strict Float32 failure is
-  distinct. See the
-  [onset contract](design/xm-reset-output-ramp.md#g02-new-source-onset).
+  retirement uses this same native policy. Slot-order rounding and fused
+  retirement-gain arithmetic account for the bounded
+  [musical-study residuals](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference).
+  The [onset contract](design/xm-reset-output-ramp.md#g02-new-source-onset)
+  retains its exact source and frame requirements.
 - G05 represented XM song sources join the single C-owned final mono/L/R
   authority at valid birth, including zero initial gain; previously plain sources
   receive sparse changed targets under existing ordinary tick-length/quick 5 ms
@@ -192,8 +199,8 @@ v0.5 remain HOLD.
   phase selector and the existing Amiga note/finetune lookup and sample-step
   conversion. Tuning, relative-note/octave crossings, effective Fxx speed,
   retained/released sources and both-rate delivery are pinned. Paired Release
-  planning/cache checks and startup attribution pass; the overall product
-  ≤1 s startup target remains outstanding. `000` remains inert. G30B closes bounded
+  planning/cache checks and startup attribution pass. The registered C4
+  First Play API median passes the 1 s limit. `000` remains inert. G30B closes bounded
   extreme projection; bounded modulation interactions are closed under G39,
   without a universal Amiga pitch-parity claim.
 - G30B ordinary mapped-note admission uses UInt8 note-plus-relative arithmetic:
@@ -243,9 +250,9 @@ v0.5 remain HOLD.
   held pitch, reached onset and immutable deadline across overlapping tails and
   window checkpoints. New generations keep their original birth frame and onset.
   Both modes/rates, actual CoreAudio PCM16 comparisons and unchanged no-E9/R
-  controls qualify this delivery contract. The musical-study numerical difference
-  has its separate narrow policy; broader host/offline qualification remains OPEN.
-  See the
+  controls qualify this delivery contract. The
+  [musical-study PCM16 policy](design/xm-reset-output-ramp.md#bounded-musical-study-numerical-difference)
+  applies to the named runtime/offline comparisons. See the
   [G21 contract](design/xm-reset-output-ramp.md#g21-offline-e9r-outgoing-source-retirement).
 - G23 instrument-only `ED1...EDF` selects the valid carried instrument at row
   entry, then dispatches the retained note through its exact map at tick x.
@@ -318,8 +325,8 @@ v0.5 remain HOLD.
   note-only segment carry remains separate. That policy is CLOSED through #564.
   [Before-first volume Lxx](design/xm-reset-output-ramp.md#intentional-before-first-volume-lxx)
   intentionally holds the first value and reaches its authored point/slope.
-  Its bounded codification is CLOSED through merged #565. Integrated resource
-  and release qualification remain open.
+  Its bounded codification is CLOSED through merged #565. The
+  [roadmap](roadmap.md#current-target--exit-gate) owns release qualification.
   Non-retriggering resets use a 5 ms transition from current audible output
   through that same state. Ordinary instrument-only cells restore the last
   selected declared header's cached volume/pan and reset channel semantics;
@@ -454,7 +461,8 @@ v0.5 remain HOLD.
   [PR #515](https://github.com/syncomm/voodootrackerx/pull/515): independent
   nonzero-tick memory/counter state alternates held output through the existing
   quick final mono/L/R target while preserving base volume and source cursor.
-  Broader host/offline qualification, G40 and planning/RSS debt remain open.
+  The C4 host/offline policy and G40 pan law have separate bounded scopes.
+  Planning and RSS work beyond the candidate characterization stays open.
 - Bounded offline source admission is CLOSED: capacity-selected frame
   checkpoints reuse one native mixer and preserve source-array order, complete
   continuations and logical generation ownership. Same-frame physical stops
@@ -471,9 +479,8 @@ v0.5 remain HOLD.
   protected no-EEx identities and actual-host frames are qualified. Bounded local
   EEx+B/D/E6 pending-position precedence is implemented under G38A below;
   G38B defines the bounded pattern-local and safe traversal policy. G21 retirement
-  and the qualified musical-study numerical difference
-  have separate bounded contracts. Other baseline audio residuals remain OPEN;
-  this does not claim universal FT2 PCM parity.
+  and the accepted musical-study PCM16 policy have separate bounded contracts.
+  The [closure matrix](ft2-xm-closure-matrix.md) tracks differences beyond those scopes.
 - G36 E3x is CLOSED for the [bounded post-merge tone-output contract](design/xm-final-pitch-publication.md#g36-e3x-tone-output-glissando).
   Gregory accepted the eight-WAV listening study and merged
   [PR #521](https://github.com/syncomm/voodootrackerx/pull/521).
@@ -487,7 +494,8 @@ v0.5 remain HOLD.
   cold selected-range plans ignore earlier controls. Product live selected-order
   starts resolve their selected cold origin before preparation under the
   [#516 contract](design/user-pattern-loop-continuation.md).
-  Broader G40/G41 integration and the post-G41 integrated audit remain OPEN.
+  The [closure matrix](ft2-xm-closure-matrix.md) records the bounded G40 and
+  G41 closures and the integrated audit disposition.
 - G38A is CLOSED for bounded channel-ordered B/D/local-E6 pending-row writes,
   per-channel local loop counters, short-pattern D00...D63 reset, and EE-held
   pending-position skips without another timing/planning owner. Both-mode/rate
@@ -581,8 +589,9 @@ Use `docs/audio-comparison.md` for reference-render work,
 
 ## Document and persistence boundary
 
-- Opened modules remain loaded, read-only sources. Audition and audio export do
-  not make them editable or grant source ownership.
+- Opened MOD and XM files are read-only sources. MOD opens for metadata
+  inspection. Supported XM files also provide song playback and audio export.
+  Source ownership stays with the loaded file. Editable copies follow ADR 014.
 - Blank documents and editable copies are value-owned. Tracker entry and
   clearing, pattern/order operations, Clear Song Data and instrument/sample
   edits use `EditableDocumentEditCoordinator.applyEdit` and share one 20-level
@@ -735,12 +744,11 @@ and normalization details.
 
 Documentation/context authority and diagnostic-tool consolidation are complete.
 Nonzero Fxx timing and the supported Linear/Amiga portamento units are corrected.
-Current work is fixture-backed FT2/XM effect closure and C-engine correctness;
-the [closure matrix](ft2-xm-closure-matrix.md) owns unresolved compatibility
-evidence and distinguishes remaining gaps from closed foundations. XM support
-classification separates implementation, FT2 closure, memory and mode coverage.
-XM/backend closure remains open. `docs/roadmap.md` owns
-phase targets, outstanding milestones, and sequencing.
+The [closure matrix](ft2-xm-closure-matrix.md) records the qualified XM
+playback scope, intentional differences and outstanding compatibility
+boundaries. XM support classification separates implementation, FT2 closure,
+memory and mode coverage. The [roadmap](roadmap.md) owns the outstanding
+release and freeze decisions and the next composition milestones.
 
 ## Focused context pointers
 

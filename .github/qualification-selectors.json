@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "ordinary_app_baseline": {
+    "count": 1942,
+    "sha256": "04c5ba3edaa8c951a23bdefe03a036e972c717c15111a4dbcca8decff85448b8"
+  },
+  "host_debug": [
+    "LoopEngineLifecycleTests/testActualHostCoalescesEditsWithoutMainActorAcknowledgementThenColdSeeksAndReturnsToNormal",
+    "LoopEngineLifecycleTests/testBlockedActualProducerStopsAfterNativeRetirementAndRejectsLateWork"
+  ],
+  "rowstack": "PlaybackEngineTests/testProductionPreparationDefaultOriginEventsAndNativePCMAreExactInBothModesAndRates",
+  "groups": {
+    "tracker-presentation": {
+      "risk": "B",
+      "sources": [
+        "app/VoodooTrackerX/VoodooTrackerX/TrackerEditorView.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/TrackerWindowController.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/TrackerTheme.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/ControlPanelView.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/EditorControlPrimitives.swift"
+      ],
+      "app": [
+        "TrackerViewportTests/testBlankSlotsRemainBlankInBothGutterAndBodyAtPatternBottom",
+        "TrackerViewportTests/testCursorHorizontalFieldWrappingAcrossChannelsAndBounds",
+        "TrackerViewportTests/testCursorOutlineGeometryExpandsFieldRectAndReservesVisibleBounds",
+        "TrackerViewportTests/testCursorVerticalNavigationWrapsAtPatternBounds",
+        "TrackerViewportTests/testDownFromLastRowWrapsRowZeroIntoAnchorSlot",
+        "TrackerViewportTests/testEditEngineClearFieldByCursorField",
+        "TrackerViewportTests/testEditEngineHexEntryRulesAndBounds",
+        "TrackerViewportTests/testEditEngineKeyOffAppliesOnlyToNoteField",
+        "TrackerViewportTests/testEditEngineRespectsEditModeGating",
+        "TrackerViewportTests/testEditStepAdvanceClampsAtFinalRowWithoutNavigationWrap",
+        "TrackerViewportTests/testEditableBlankDocumentTabMovesToNextChannelNoteField",
+        "TrackerViewportTests/testFieldCursorSurvivesRowNavigation",
+        "TrackerViewportTests/testHorizontalCursorVisibilityAccountsForPinnedGutterObstruction",
+        "TrackerViewportTests/testMutationKeyDownRoutesRepeatAwareEditInputsWithoutTextInsertion",
+        "TrackerViewportTests/testPinnedGutterLeavesClearanceBeforeGridBoundary",
+        "TrackerViewportTests/testPinnedGutterPrefersTwoDigitColumnWidthOverHiddenRowPrefixWidth",
+        "TrackerViewportTests/testPinnedGutterUsesSameSlotYAsBodyRows",
+        "TrackerViewportTests/testRenderedTextReservesBlankRowPrefixForPinnedGutter",
+        "TrackerViewportTests/testResizeClampsLastStableHorizontalViewportOriginWhenViewportWidens",
+        "TrackerViewportTests/testResizeDoesNotReplaceStableHorizontalOriginDuringLiveResize",
+        "TrackerViewportTests/testResizeKeepsLastStableHorizontalViewportOriginWhenPossible",
+        "TrackerViewportTests/testResizeRerenderDoesNotRevealCursorHorizontally",
+        "TrackerViewportTests/testShiftTabMovesToPreviousChannelNoteFieldAndWraps",
+        "TrackerViewportTests/testShowAllPatternsIncludesUnusedPatterns",
+        "TrackerViewportTests/testSongPositionClampsToSongLengthBounds",
+        "TrackerViewportTests/testSongPositionDrivesDisplayedPatternSelection",
+        "TrackerViewportTests/testSpacebarShortcutDoesNotMapToPatternEditInput",
+        "TrackerViewportTests/testTabFromFinalChannelWrapsToFirstChannelNoteField",
+        "TrackerViewportTests/testTabKeyDownRoutesNavigationWithoutEditInputOrTextInsertion",
+        "TrackerViewportTests/testTrackerKeyOffBindingUsesBacktickAndDoesNotOverlapNoteKeys",
+        "TrackerViewportTests/testTrackerNoteKeyMappingDoesNotIncludeHighCKeys",
+        "TrackerViewportTests/testTrackerNoteKeyMappingUsesXMNoteValues",
+        "TrackerViewportTests/testTrackerTransportShortcutMatchesPlainSpacebarOnly",
+        "TrackerViewportTests/testUpFromRowZeroWrapsLastRowIntoAnchorSlot",
+        "TrackerViewportTests/testUsedPatternsSelectionDeduplicatesByOrderAndTracksInvalidReferences",
+        "TrackerViewportTests/testViewportContentHeightUsesVisibleSlotCount",
+        "TrackerViewportTests/testViewportDefinesStaticAnchorRowNearViewportMiddle",
+        "TrackerViewportTests/testViewportLeavesBlankSlotsAboveRowZeroOnInitialLoad",
+        "TrackerViewportTests/testViewportUsesOneSharedSlotListForGutterAndPatternBody",
+        "TrackerViewportTests/testXMEffectDisplayFieldWidthStaysStableForHighAndUnknownCommands",
+        "TrackerViewportTests/testXMEffectDisplayKeepsClassicLowCommandLetters",
+        "TrackerViewportTests/testXMEffectDisplayMapsRecognizedHighCommandBytesToClassicLetters",
+        "AppDocumentEditTests/testTrackerShowsDecodedXMEffectLabelsInLoadedAndEditablePatterns",
+        "ControlPanelViewTests/testLowerRowOrderReadoutsAccessibilityAndFlexibleInstrumentWidth"
+      ]
+    },
+    "document-history": {
+      "risk": "C",
+      "sources": [
+        "app/VoodooTrackerX/VoodooTrackerX/BlankTrackerDocument.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/EditableDocumentEditCoordinator.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/SongOrderEditorWindowController.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/DocumentReplacementCoordinator.swift"
+      ],
+      "app": [
+        "AppDocumentEditTests/testTrackerAndSongOrderActionsShareOneChronologicalHistory",
+        "AppDocumentEditTests/testTrackerNoOpsAndNavigationPreserveRedoAndTwentyLevelBound",
+        "EditableDocumentEditCoordinatorTests/testLoadedReadOnlyContextCannotApplyOrUseStaleUndoHistory",
+        "EditableDocumentEditCoordinatorTests/testPreparedEditableSnapshotSurvivesNavigationButPendingContentEditStaysStale",
+        "SongOrderEditorWindowControllerTests/testEditableDocumentSelectedOrderNavigationUpdatesStateWithoutMutatingOrderOrPatterns"
+      ]
+    },
+    "tracker-fields": {
+      "risk": "D",
+      "includes": [
+        "document-history"
+      ],
+      "sources": [
+        "app/VoodooTrackerX/VoodooTrackerX/AppDelegate.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/TrackerEditorView.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/BlankTrackerDocument.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/EditableDocumentEditCoordinator.swift"
+      ],
+      "app": [
+        "AppDocumentEditTests/testTrackerProtectedChordPreservesLoadedAndActiveLoopState",
+        "AppDocumentEditTests/testEditableLoopCommitsAndPlaysLatestPassThenUndoRedoReplaysExactPCM",
+        "EditableXMWriterTests/testSimpleNoteAndInstrumentReloadThroughParser",
+        "EditableXMWriterTests/testVolumeAndEffectCellReloadThroughParser",
+        "RuntimeLoopNativeEarlyEditPCMTests/testWarmEarlyEditMatchesExpandedPCMAtBothRatesAndModes"
+      ],
+      "asan": [
+        "RuntimeLoopNativeEarlyEditPCMTests/testWarmEarlyEditMatchesExpandedPCMAtBothRatesAndModes"
+      ]
+    },
+    "graphical-keymap": {
+      "risk": "D",
+      "includes": [
+        "document-history"
+      ],
+      "sources": [
+        "app/VoodooTrackerX/VoodooTrackerX/AppDelegate.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/InstrumentEditorWindowController.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/BlankTrackerDocument.swift",
+        "app/VoodooTrackerX/VoodooTrackerX/EditableDocumentEditCoordinator.swift"
+      ],
+      "app": [
+        "InstrumentEditorWindowControllerTests/testVisibleOwnershipBoundariesReuseKeyboardGeometryAcrossLayoutsAndBackingScales",
+        "InstrumentEditorWindowControllerTests/testRangeAssignmentUndoRedoRefreshesExactVisibleOwnership",
+        "EditableDocumentEditCoordinatorTests/testSampleKeymapRangeNoOpAndRejectedContextsCreateNoHistoryOrRevision",
+        "InstrumentEditorWindowControllerTests/testRoutedEditableDocumentAuditionUsesExistingPipelineWithoutMutationOrUndo",
+        "SampleEditorWindowControllerTests/testAuditionRequestUsesSelectedS02DirectlyAtC4WhileInstrumentEditorUsesKeymap",
+        "EditableXMWriterTests/testEditedKeymapRangesExportReopenAndEditableCopyExactlyWithoutChangingSamples"
+      ],
+      "package": [
+        "OrdinaryAbsentKeymapTests/testExactMapSelectsDistinguishableSparsePCMAndMissingRouteRetainsIdentity"
+      ]
+    },
+    "preview-release": {
+      "risk": "D",
+      "app": [
+        "BlankTrackerDocumentTests/testPersistentPreviewDeclicksReleaseAndReplacementAtBothRates"
+      ]
+    },
+    "loaded-xm": {
+      "risk": "C",
+      "package": [
+        "ModuleCoreTests/testParseSyntheticXMHeaderSelectedFields"
+      ]
+    },
+    "audio-export": {
+      "risk": "D",
+      "app": [
+        "WAVExportCoordinatorTests/testAppExportFloat32WAVBytesMatchToolEquivalentWindowedRender"
+      ]
+    }
+  },
+  "app_test_trees": [
+    "53c8f0366bd67fc2f4c61a87b5a35cd6fc9c1406",
+    "fd2fea751891bbda877c723da6b4d05cd7173c8a"
+  ],
+  "ordinary_app_relocated": {
+    "count": 1940,
+    "sha256": "728481ad4cfa38e5b685c9b32f09751dc0d41b20d3c5b361c9d529366db7647f"
+  },
+  "ordinary_package_baseline": {
+    "parser": {
+      "count": 27,
+      "sha256": "31314ab63c19dc4c3d0f1a69996480efd5fafee85fb50128c5c9528d45e890e5"
+    },
+    "render": {
+      "count": 1008,
+      "sha256": "c5a925ca5ce4da703e6f2ffd0bc9c233aa75eb3cdab3f49e16e3aabd576c0808"
+    }
+  }
+}

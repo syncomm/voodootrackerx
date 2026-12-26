@@ -1,21 +1,17 @@
 # Manual physical native admission
 
-Full native PR qualification uses the approved external foreground executor on a
-physical arm64 Mac. Ordinary hosted `basic-checks`, `macos-checks` and ROWSTACK1
-default-worker ASan remain mandatory. This is a maintainer-enforced admission
-rule, not a GitHub required status or an attestation against a compromised host.
-The [workload policy](design/native-ci-workload-recommendation.md) owns scope and
-the retained weekly/manual hosted runs. Retired R1 remains inactive.
+Full native E/F qualification uses the approved external foreground executor
+on a physical arm64 Mac. E/F requires ordinary hosted checks and ROWSTACK1
+default-worker ASan. The [workload policy](design/native-ci-workload-recommendation.md)
+owns lighter PR scopes and the full weekly/manual hosted runs. The maintainer
+enforces admission in merge review.
 
 ## Scope and approval
 
 Use `.github/scripts/native-workload-policy.py` for the complete PR scope.
 Retain the head/base, complete paginated file list, immutable comparison and
-decision receipt. Renames check both paths. Deletes retain their path. The
-verified Markdown-only result and the narrowly reviewed
-[decoder correction](design/native-ci-workload-recommendation.md#evidence-decoder-review)
-are the two reduced scopes. A candidate decoder path match still returns
-`NATIVE_REQUIRED`. Missing or uncertain evidence requires full qualification.
+decision receipt. Renames check both paths. Deletes retain their path.
+Uncertain scope requires E. An unbound source blocks admission.
 
 The maintainer approves one immutable campaign packet before preparation. The
 approval identifies the exact packet SHA-256 and covers both phases under the
@@ -76,6 +72,7 @@ install a runner, daemon, signing service, account or network configuration.
 | Full optimized package, DEBUG off and testable | 1,020 exact named cases |
 | Optimized guard controls | Four actual SIGTRAP outcomes |
 | Ordinary optimized product | DEBUG off, non-ASan, XCTest-free |
+| Applicable physical Debug actual-host gate | Both exact [actual-host cases](design/native-ci-workload-recommendation.md#actual-host-checks), non-ASan with independent replay |
 
 Preparation discovers 1,942 app and 1,035 package Debug cases without executing
 test methods. The three added app selectors in both configurations cover the
@@ -90,11 +87,11 @@ legitimate reviewed selector delta; counts alone never replace exact rosters.
 Physical failure or missing provenance blocks admission. Preserve and assess any
 hosted red; a physical pass neither relabels it nor proves an environmental cause.
 New or unexplained failure families require explicit regression disposition.
-Never retry until green. The existing incident-specific manual admission rule
-applies until the policy cutover; historical failed artifacts remain evidence.
+Never retry until green. Historical failed artifacts remain evidence.
 
 Musical acceptance where applicable and maintainer review/merge remain required.
-Strict global idle/cold and VTX-D1-001 retain their own gates. #566 remains OPEN.
+Strict global idle/cold and VTX-D1-001 retain their own gates. #566 tracks
+nonblocking hosted reliability within the qualified physical scope.
 The [Phase 2 exit gate](roadmap.md#current-target--exit-gate) records the v0.5
 publication and backend freeze status.
 
@@ -130,13 +127,13 @@ Retain the packet, proofs and per-request pins in private custody.
 
 ## Policy-change bootstrap and cutover
 
-The adoption PR itself uses the currently adopted admission rule and live-main
-workflow semantics until merge. Its YAML change cannot certify itself or prove
-that the existing PR event will not run. After submission authorization, bind the
-actual submitted head/integration, require ordinary CI and one complete physical
-candidate qualification with the pinned external tools, and preserve any automatic
-hosted attempt without retry. No extra shadow-main workload is needed for this
-trigger change. Independently review changed tool behavior before execution.
+C16-02 uses the incumbent gate on its own integration through maintainer merge.
+Bind the submitted head and integration, executed full ordinary CI and ROWSTACK1,
+and one physical campaign with the two unchanged non-ASan Debug actual-host
+methods inside its native phase. Retain their raw result and image separately in
+the first intact return. Recheck the original assertions and deadlines using
+independently pinned replay. Keep incumbent placement if that proof is unavailable.
+Preserve all hosted attempts and qualify the actual integration once.
 
 After maintainer merge, inspect the default-branch trigger configuration and
 ordinary CI. Preserve the weekly cron and explicit-SHA manual workload; do not

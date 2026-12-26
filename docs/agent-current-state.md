@@ -23,12 +23,11 @@ host.
 
 Full native PR qualification uses the [manual physical admission gate](native-qualification.md),
 with one preapproved campaign and an exact zero-method discovery transition.
-The strict Markdown scope and narrowly reviewed evidence decoder class are
-defined by the [workload policy](design/native-ci-workload-recommendation.md).
-Ordinary hosted PR checks and ROWSTACK1 remain required. Weekly and explicit-SHA hosted native runs
-remain full workloads; automatic hosted native PR dispatch is retired. Manual
-admission is maintainer-enforced, not a GitHub required status. Existing bounded
-contracts' native qualification requirements use this gate. The separate
+The [C16-02 workload policy](design/native-ci-workload-recommendation.md) selects
+Linux checks for verified documentation, named app coverage for bounded
+composition work, and full native admission and ROWSTACK1 for high-risk or
+integrated changes. Weekly and explicit-SHA hosted native runs remain full
+surveillance. Existing native obligations use the physical admission gate. The separate
 [physical idle and cold-start obligation](roadmap.md#physical-idle-and-cold-start-qualification)
 is **CLOSED** for the qualified product source and physical route. The historical
 hosted stalls remain in [#566](https://github.com/syncomm/voodootrackerx/issues/566)

@@ -15,6 +15,15 @@ permissions:
   pull-requests: read
 
 jobs:
+  ordinary-surveillance:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    uses: ./.github/workflows/basic-checks.yml
+    with:
+      candidate_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_sha || github.sha }}
+
   continuation:
     name: Loop continuation arm64 ASan and Release
     runs-on: macos-latest

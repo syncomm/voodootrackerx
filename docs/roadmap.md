@@ -372,9 +372,9 @@ and the cross-family audit. Change CI in a separate contract.
 
 ### Immediate post-release work
 
-1. **C16-02** develops a proportionate qualification policy proposal based on
-   measured costs and production reachability. Adoption requires a separately
-   approved contract. [Qualification infrastructure](#qualification-infrastructure-simplification)
+1. **C16-02** closes adoption of the risk-proportionate qualification policy.
+   The [workload policy](design/native-ci-workload-recommendation.md) defines
+   placement, exact-source evidence and cutover.
 2. **C16-03** completes operational consolidation before substantial Phase 3
    implementation. [Operational consolidation](#post-v05--operational-consolidation-and-documentation-lifecycle)
 3. **C16-04** assesses legacy backend retirement after operational consolidation.
@@ -693,11 +693,11 @@ parser unification or cosmetic cleanup.
 
 ### Qualification infrastructure simplification
 
-In C16-02, review measured costs in the native executor, controller handoff and replay.
-Propose a separate reviewed contract that retains native, real-time and PCM
-checks, exact bindings, failure and reboot custody, compact independent
-replay and one approval per campaign. Preserve adverse evidence and keep
-pre-release gates in force.
+C16-02 is **CLOSED** with risk-proportionate CI and targeted physical placement.
+The [qualification policy](design/native-ci-workload-recommendation.md) retains
+native, real-time and PCM coverage, exact bindings, failure and reboot custody,
+independent replay and one approval per physical campaign. C16-03 operational
+consolidation is next and gates substantial Phase 3 work.
 
 ### Legacy Audio Backend Retirement and AUv3 Readiness
 

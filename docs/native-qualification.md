@@ -3,8 +3,9 @@
 Full native E/F qualification uses the approved external foreground executor
 on a physical arm64 Mac. E/F requires ordinary hosted checks and ROWSTACK1
 default-worker ASan. The [workload policy](design/native-ci-workload-recommendation.md)
-owns lighter PR scopes and the full weekly/manual hosted runs. The maintainer
-enforces admission in merge review.
+owns lighter PR scopes, eligibility for reuse of sealed physical evidence and
+the full weekly/manual hosted runs. The maintainer enforces admission in merge
+review.
 
 ## Scope and approval
 
@@ -94,6 +95,36 @@ Strict global idle/cold and VTX-D1-001 retain their own gates. #566 tracks
 nonblocking hosted reliability within the qualified physical scope.
 The [Phase 2 exit gate](roadmap.md#current-target--exit-gate) records the v0.5
 publication and backend freeze status.
+
+## Reusing sealed physical evidence
+
+For an eligible [mechanical evidence-checker correction](design/native-ci-workload-recommendation.md#mechanical-evidence-checker-corrections),
+bind the same-repository PR, base, head, integration tree and exact diff digest
+to the successful hosted ordinary and ROWSTACK1 receipts. Identify the prior
+qualified tree, seal and manifest digests, and each physical gate being credited.
+Independently verify the seal and show equivalence for each credited gate across
+product sources and dependencies, build inputs and options, fixture identities,
+protected test sources and rosters, toolchain and physical device/session profile,
+and applicable execution infrastructure. Match the relevant executor, runner
+and capture/replay inputs. Earlier evidence must still satisfy the current
+requirements and support the same claim under the corrected verifier.
+
+Run each affected selector fresh from the submitted integration tree on an
+approved native arm64 execution path through the corrected verifier. Use the
+trusted base's selectors, invocation requirements, configuration, profile and
+expected results. Include positive and negative tests that exercise the
+corrected behavior and rejection of invalid evidence. Use independently pinned
+verification to bind the fresh execution to exact source, command, toolchain,
+test plan and images with pre- and post-execution identity checks. Replay the
+raw result and verify its exact executed roster and applicable assertions.
+Preserve the corrected verifier identity, raw evidence and independent replay
+receipt in the approved evidence custody.
+
+Record Gregory's explicit approval of the exact diff, equivalence and evidence
+digests with the admission record for that integration tree. Recheck all
+bindings after any change. Absent approval or proof for any required gate, use
+the full physical path. Where fresh evidence requires physical execution, the
+applicable executor, packet approval and custody rules still govern that run.
 
 ## Controller phase binding
 

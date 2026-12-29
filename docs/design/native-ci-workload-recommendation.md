@@ -13,7 +13,7 @@ gates on its own PR. Its replacement gates take effect on maintainer merge.
 | B · Presentation | Debug app build and named UI, navigation, geometry and accessibility cases | Review the real window and changed symbols. Use Intel desktop acceptance when design or input requires it. |
 | C · Document and history | Debug app build and named real-action, display, canonical model, Undo/Redo, invalid/stale/read-only and relevant round-trip cases | Confirm one mutation authority and prove the reached storage and ownership boundaries |
 | D · Qualified audio API consumer | Native arm64 Debug app with focused PCM, frame, semantic, preview, export or Loop checks as reached. Use the named ASan subset when worker or lifetime risk warrants it. | Prove the existing implementation and ownership. New engine behavior or actual host/lifetime uncertainty raises the class to E. |
-| E · Engine, compatibility and qualification | Complete ordinary suite, standalone ROWSTACK1 | Full physical native and applicable real-host Debug gates. Frozen-contract changes require Gregory’s explicit approval. |
+| E · Engine, compatibility and qualification | Complete ordinary suite, standalone ROWSTACK1 | Full physical native and applicable real-host Debug gates. Only an eligible evidence-checker correction can [reuse sealed physical evidence](#mechanical-evidence-checker-corrections). Frozen-contract changes require Gregory’s explicit approval. |
 | F · Integrated milestone or release | Exact-candidate full ordinary and standalone ROWSTACK1, plus the existing exact-SHA hosted native lane | Physical gates, relevant architectures, integrated workflow and applicable musician acceptance. Release uses the existing signed distribution pipeline. |
 
 ## Binding a change to its checks
@@ -52,6 +52,30 @@ Build focused tests once per configuration and run those images with
 command and toolchain. Missing, extra, repeated, skipped and failed cases are
 rejected. Run targeted SwiftPM dependency cases only for reached behavior.
 The baseline parser and render suites stay in full ordinary CI.
+
+## Mechanical evidence-checker corrections
+
+A Class E PR limited to a mechanical correction in identified verifier code
+that locates, reads or interprets evidence, and focused tests of the correction,
+may reuse sealed physical evidence. The correction must preserve the claim each
+check proves and the strength of that proof. Complete hosted ordinary CI and
+standalone ROWSTACK1 still run on the exact submitted integration tree. Weekly
+and explicit-SHA hosted surveillance keep their full workloads.
+
+Gregory must explicitly review the exact diff and evidence equivalence before
+granting reuse for a specific integration tree. Apply the
+[evidence reuse procedure](../native-qualification.md#reusing-sealed-physical-evidence),
+including fresh exact-tree native arm64 execution of each affected selector
+through the corrected verifier, positive and negative verifier tests, and
+independent binding of the execution and prior seal. Eligibility depends on
+verified scope and equivalence for every credited physical gate. Missing,
+contradictory or uncertain proof requires the full qualification path.
+
+Changes to selectors, thresholds, normative acceptance criteria, trust
+boundaries, backend behavior or qualification policy require full
+qualification. A change adopting or modifying this rule qualifies under the
+trusted base policy in one full physical campaign. Reuse becomes available for
+subsequent eligible PRs after maintainer merge.
 
 ## Events and receipts
 

@@ -401,6 +401,13 @@ enum PatternEditInput: Equatable {
     }
 }
 
+struct PendingTrackerFieldEntry: Equatable {
+    let target: EditableTrackerEditTarget
+    let highNibble: UInt8
+
+    var text: String { String(format: "%X_", highNibble) }
+}
+
 extension PatternCursorField {
     var editableCellField: EditablePatternCellField {
         switch self {
@@ -414,6 +421,12 @@ extension PatternCursorField {
 }
 
 enum PatternEditEngine {
+    private static let effectCommandsByLetter: [String: UInt8] = Dictionary(uniqueKeysWithValues:
+        (UInt8.min...UInt8.max).compactMap { byte in
+            XMEffectCommandDisplay.commandLetter(forEffectType: byte).map { ($0, byte) }
+        }
+    )
+
     static func isTrackerNoteKey(_ character: Character) -> Bool {
         TrackerNoteKeyMap.isTrackerNoteKey(character)
     }
@@ -427,90 +440,18 @@ enum PatternEditEngine {
     }
 
     static func hexNibble(from character: Character) -> UInt8? {
-        guard let scalar = String(character).unicodeScalars.first else {
-            return nil
-        }
-        switch scalar.value {
-        case 48...57:
-            return UInt8(scalar.value - 48)
-        case 65...70:
-            return UInt8(scalar.value - 55)
-        case 97...102:
-            return UInt8(scalar.value - 87)
-        default:
-            return nil
+        guard let ascii = character.asciiValue else { return nil }
+        switch ascii {
+        case 48...57: return ascii - 48
+        case 65...70: return ascii - 55
+        case 97...102: return ascii - 87
+        default: return nil
         }
     }
 
-    static func apply(
-        input: PatternEditInput,
-        to cell: XMPatternEventCell,
-        field: PatternCursorField,
-        editModeEnabled: Bool
-    ) -> XMPatternEventCell? {
-        guard editModeEnabled else {
-            return nil
-        }
-
-        switch input {
-        case .clearField:
-            return cleared(cell: cell, field: field)
-        case .repeatedClearField:
-            return nil
-        case let .hexDigit(nibble):
-            guard nibble <= 0x0F else {
-                return nil
-            }
-            return applyingHexNibble(nibble, to: cell, field: field)
-        case .keyOff:
-            guard field == .note else {
-                return nil
-            }
-            return XMPatternEventCell(
-                note: TrackerNoteKeyMap.keyOffNoteValue,
-                instrument: 0,
-                volumeColumn: cell.volumeColumn,
-                effectType: cell.effectType,
-                effectParam: cell.effectParam
-            )
-        case .repeatedKeyOff:
-            return nil
-        case .noteKey:
-            return nil
-        }
-    }
-
-    private static func cleared(cell: XMPatternEventCell, field: PatternCursorField) -> XMPatternEventCell {
-        switch field {
-        case .note:
-            return XMPatternEventCell(note: 0, instrument: 0, volumeColumn: cell.volumeColumn, effectType: cell.effectType, effectParam: cell.effectParam)
-        case .instrument:
-            return XMPatternEventCell(note: cell.note, instrument: 0, volumeColumn: cell.volumeColumn, effectType: cell.effectType, effectParam: cell.effectParam)
-        case .volume:
-            return XMPatternEventCell(note: cell.note, instrument: cell.instrument, volumeColumn: 0, effectType: cell.effectType, effectParam: cell.effectParam)
-        case .effectType:
-            return XMPatternEventCell(note: cell.note, instrument: cell.instrument, volumeColumn: cell.volumeColumn, effectType: 0, effectParam: cell.effectParam)
-        case .effectParam:
-            return XMPatternEventCell(note: cell.note, instrument: cell.instrument, volumeColumn: cell.volumeColumn, effectType: cell.effectType, effectParam: 0)
-        }
-    }
-
-    private static func applyingHexNibble(_ nibble: UInt8, to cell: XMPatternEventCell, field: PatternCursorField) -> XMPatternEventCell? {
-        switch field {
-        case .note:
-            return nil
-        case .instrument:
-            let value = ((cell.instrument & 0x0F) << 4) | nibble
-            return XMPatternEventCell(note: cell.note, instrument: value, volumeColumn: cell.volumeColumn, effectType: cell.effectType, effectParam: cell.effectParam)
-        case .volume:
-            let value = ((cell.volumeColumn & 0x0F) << 4) | nibble
-            return XMPatternEventCell(note: cell.note, instrument: cell.instrument, volumeColumn: value, effectType: cell.effectType, effectParam: cell.effectParam)
-        case .effectType:
-            return XMPatternEventCell(note: cell.note, instrument: cell.instrument, volumeColumn: cell.volumeColumn, effectType: nibble, effectParam: cell.effectParam)
-        case .effectParam:
-            let value = ((cell.effectParam & 0x0F) << 4) | nibble
-            return XMPatternEventCell(note: cell.note, instrument: cell.instrument, volumeColumn: cell.volumeColumn, effectType: cell.effectType, effectParam: value)
-        }
+    static func effectCommand(from character: Character) -> UInt8? {
+        guard character.isASCII else { return nil }
+        return effectCommandsByLetter[character.uppercased()]
     }
 }
 
@@ -644,6 +585,13 @@ final class PatternTextView: NSTextView {
     private static let protectedEditModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
     var navigationHandler: ((PatternNavigationCommand) -> Void)?
     var editInputHandler: ((PatternEditInput) -> Bool)?
+    var isNoteField: () -> Bool = { true }
+    var fieldKeyHandler: ((Character, Bool) -> Bool)?
+    var pendingFieldEntry: PendingTrackerFieldEntry? {
+        didSet {
+            if oldValue != pendingFieldEntry { needsDisplay = true }
+        }
+    }
     var notePreviewTokenProvider: (() -> EditorNoteAuditionPreviewToken?)?
     var noteKeyReleaseHandler: ((EditorNoteAuditionPreviewToken) -> Bool)?
     var transportShortcutHandler: (() -> Bool)?
@@ -724,8 +672,12 @@ final class PatternTextView: NSTextView {
                 super.keyDown(with: event)
                 return
             }
+            if event.keyCode == 53, pendingFieldEntry != nil {
+                pendingFieldEntry = nil
+                return
+            }
             if let characters = event.charactersIgnoringModifiers, let character = characters.first {
-                if PatternEditEngine.isTrackerNoteKey(character) {
+                if isNoteField(), PatternEditEngine.isTrackerNoteKey(character) {
                     let priorToken = notePreviewTokenProvider?()
                     let handled = editInputHandler?(.noteKey(character, isRepeat: event.isARepeat)) == true
                     if !event.isARepeat, let token = notePreviewTokenProvider?(), token != priorToken,
@@ -744,6 +696,8 @@ final class PatternTextView: NSTextView {
                     if editInputHandler?(input) == true {
                         return
                     }
+                } else if let fieldKeyHandler {
+                    if characters.count == 1, fieldKeyHandler(character, event.isARepeat) { return }
                 } else if let nibble = PatternEditEngine.hexNibble(from: character),
                           editInputHandler?(.hexDigit(nibble)) == true {
                     return
@@ -751,6 +705,12 @@ final class PatternTextView: NSTextView {
             }
             super.keyDown(with: event)
         }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        pendingFieldEntry = nil
+        return true
     }
 
     override func keyUp(with event: NSEvent) {
@@ -822,6 +782,15 @@ final class PatternTextView: NSTextView {
         NSGraphicsContext.current?.saveGraphicsState()
         defer { NSGraphicsContext.current?.restoreGraphicsState() }
         NSBezierPath(rect: clipRect).addClip()
+        // Draw the draft inside the cursor while the selectable text retains the committed value.
+        if let pendingFieldEntry,
+           let font = textStorage?.attribute(.font, at: activeFieldRange.location, effectiveRange: nil) as? NSFont {
+            theme.background.setFill()
+            rect.fill()
+            (pendingFieldEntry.text as NSString).draw(
+                at: rect.origin, withAttributes: [.font: font, .foregroundColor: theme.text]
+            )
+        }
         theme.cursorOutline.setStroke()
         let path = NSBezierPath(rect: strokeRect)
         path.lineWidth = PatternCursorOutlineGeometry.strokeWidth

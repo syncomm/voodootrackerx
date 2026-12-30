@@ -72,10 +72,36 @@ verified scope and equivalence for every credited physical gate. Missing,
 contradictory or uncertain proof requires the full qualification path.
 
 Changes to selectors, thresholds, normative acceptance criteria, trust
-boundaries, backend behavior or qualification policy require full
-qualification. A change adopting or modifying this rule qualifies under the
-trusted base policy in one full physical campaign. Reuse becomes available for
-subsequent eligible PRs after maintainer merge.
+boundaries, backend behavior, physical host-sensitive behavior or qualification
+policy require full qualification. Class F and applicable integrated release
+gates keep their physical workloads. The prospective reuse procedure takes
+effect for eligible tooling-only corrections upon Gregory's approved merge of
+#592.
+
+### One-time adoption transition for #592
+
+Gregory authorized a one-time change to the incumbent adoption procedure for
+#592's mechanical Xcode Debug image identification correction, its focused
+tests and the associated policy text. Retain Class E. Record Gregory's explicit
+approval of the final base, head, integration tree and complete diff digest
+outside the candidate. That approval authorizes the transition procedure. The
+candidate text, checker and diagnostic verdict have no admission authority.
+
+Require passing ordinary hosted CI and ROWSTACK1 on the final integration,
+positive and negative verifier tests, and independent equivalence to the
+accepted #589 seal for every applicable physical gate. Require one fresh native
+arm64 Debug ASan execution of the unchanged
+`RuntimeLoopNativeEarlyEditPCMTests/testWarmEarlyEditMatchesExpandedPCMAtBothRatesAndModes`
+selector through the corrected verifier, with independent verification of the
+raw evidence. Follow
+the [adoption evidence procedure](../native-qualification.md#pr-592-adoption-evidence).
+
+Record admission through the maintainer-approved transition, with the physical
+credit attributed to #589. Both #592 campaigns retain their adverse dispositions
+and zero qualification credit. The incumbent fresh physical campaign requirement
+has no passing result for #592. Admission remains on hold until all bindings and
+proof are verified and Gregory approves the merge. The transition is limited to
+the approved #592 integration and expires upon its admission.
 
 ## Events and receipts
 

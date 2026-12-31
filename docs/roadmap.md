@@ -20,8 +20,8 @@ planning. AUv3 remains post-v1.
 | --- | --- | --- |
 | Foundation and Phase 1 — Core Tracker | Shipped | Preserve the parser, tracker navigation, and audio foundations as later work extends them. |
 | Phase 2 — XM Playback, Effects & Backend Freeze | **SHIPPED/CLOSED** in v0.5.0-alpha.1. | The backend freeze is active through v1.0. |
-| Phase 3 — Pattern and Song Editing | Next product phase. Composition, canonical Undo and live-loop editing shipped. | After operational consolidation, direct instrument/volume/effect field editing, structured selection/clipboard, and existing-pattern length adjustment. |
-| Phase 4 — Instruments, Samples and Interchange | Follows Phase 3. Creation/import, essential metadata and sample lifecycle shipped. | Instrument Duplicate/Clear/Reorder, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
+| Phase 3 — Pattern and Song Editing | Composition, canonical Undo and live Loop editing shipped. Direct field editing is on `main`. | Entry follow-ups, Space replay/Play-from-cursor design, structured selection/clipboard, and existing-pattern length adjustment. |
+| Phase 4 — Instruments, Samples and Interchange | Follows Phase 3. Creation/import, essential metadata and sample lifecycle shipped. | Graphical keymap ownership editing, instrument lifecycle, envelope/autovibrato controls, manual sample Rename, loop/PCM editing, additional generators, XI and selective transfer. |
 | Owned-path persistence and export | XM/audio export shipped; Save / Save As deferred | Approve explicit editable ownership and a tested save/reopen lifecycle; scope advanced export separately. |
 | Standalone MIDI | Later pre-v1 product milestone, after Phase 2 | Approve a bounded standalone MIDI v1 contract, implement it, and verify it before Beta/v1; AU-host MIDI remains post-v1 under ADR 011. |
 | Phase 5 — Visualization and Analysis UI | Display/follow/diagnostic foundations shipped; live visualization deferred | Live scopes, channel/output activity meters, and focused synchronized analysis UI. |
@@ -303,10 +303,10 @@ on physical Apple silicon with the built-in output route.
   evidence carries forward from the same product tree through
   [#579](https://github.com/syncomm/voodootrackerx/pull/579).
 
-The physical result covers the approved procedure. The historical virtual-driver
-interleaving and exclusive cause of the hosted stalls remain unresolved.
-[Issue #566](https://github.com/syncomm/voodootrackerx/issues/566) remains open
-for nonblocking hosted monitoring within the qualified physical scope.
+The physical result covers the approved procedure. #566 is **CLOSED** as
+mitigated by test placement. The cause of the hosted stalls remains
+undetermined. Weekly and explicit-SHA hosted surveillance retains the
+actual-host cases. [Issue #566](https://github.com/syncomm/voodootrackerx/issues/566)
 
 ### Current target / exit gate
 
@@ -372,21 +372,22 @@ and the cross-family audit. Change CI in a separate contract.
 
 ### Immediate post-release work
 
-1. **C16-02** closes adoption of the risk-proportionate qualification policy.
-   The [workload policy](design/native-ci-workload-recommendation.md) defines
-   placement, exact-source evidence and cutover.
-2. **C16-03** completes operational consolidation before substantial Phase 3
-   implementation. [Operational consolidation](#post-v05--operational-consolidation-and-documentation-lifecycle)
-3. **C16-04** assesses legacy backend retirement after operational consolidation.
-   Any implementation requires separate approval. [Legacy backend assessment](#legacy-audio-backend-retirement-and-auv3-readiness)
+C16-01 through C16-05 are **CLOSED**. The post-release outcomes include
+adoption of risk-proportionate qualification, operational consolidation, and
+assessment of the legacy backend.
+[Qualification policy](design/native-ci-workload-recommendation.md)
+· [Operational consolidation](#post-v05--operational-consolidation-and-documentation-lifecycle)
+· [Legacy backend assessment](#legacy-audio-backend-retirement-and-auv3-readiness)
 
 ## Phase 3 — Pattern And Song Editing
 
-After operational consolidation, direct instrument, volume and effect field
-editing is the first Phase 3 implementation.
+The proposed composition workflow research brief guides bounded discovery
+immediately before Phase 3 and Phase 4 milestone design. Material interaction
+choices require separate approval.
+[Composition workflow research brief](design/composition-workflow-research.md)
 
-Goal: extend the working small-song composition workflow with the specific
-editing capabilities still absent, while preserving its navigation and playback.
+Extend the working small-song composition workflow while preserving its
+navigation and playback.
 
 ### Completed milestones
 
@@ -403,6 +404,8 @@ editing capabilities still absent, while preserving its navigation and playback.
 - Normal Play/Stop, Play Current Pattern, and Loop-at-Play-start are shipped.
   Editable pattern changes refresh an active loop at its boundary; repeated
   refreshes coalesce, and Stop cancels pending work.
+- Direct instrument, volume and effect field editing is **CLOSED** on `main`.
+  [#590](https://github.com/syncomm/voodootrackerx/pull/590)
 
 The composition foundation shipped in
 [v0.2.0-alpha.3](release-notes/v0.2.0-alpha.3.md); alpha.1 and alpha.2 extend and
@@ -410,23 +413,26 @@ validate that workflow. It remains complete within its released scope.
 
 ### Remaining milestones
 
-- **Direct field editing:** connect instrument-number, volume-column, and
-  effect-column input to actual editable-document mutation. The app currently
-  writes notes with the selected instrument and clears fields, but hexadecimal
-  input does not commit through its handler. A field-edit helper and helper
-  tests do not establish complete app wiring. Use the canonical edit/Undo
-  authority resolved in Phase 2.
-- **Structured selection and clipboard:** add row/block selection and document
-  Cut/Copy/Paste/Select All. The tracker has cursor and display-text selection;
-  structural clipboard menu actions remain disabled. Preserve loaded read-only
-  behavior, document identity, field boundaries, and one Undo action per edit.
-- **Pattern length:** add adjustment of an existing pattern's row count with
-  explicit handling of preserved and removed rows, exact Undo, and stable
-  order references. New and Duplicate currently retain the existing pattern
-  length.
-- Take these milestones in the listed order. Design consistent Space
-  Play-from-cursor and restart behavior across loaded and editable documents
-  under the [pre-v1 usability scope](#post-v05-pre-v1--composition-and-performance-usability).
+1. **Effect-entry focus.** Evaluate next-row command focus after a complete
+   entry such as `F06` and retained parameter focus after a parameter-only edit.
+   Preserve the row step, last-row clamp and separate command and parameter
+   Undo actions. [#593](https://github.com/syncomm/voodootrackerx/issues/593)
+2. **Rapid note-entry viewport.** Investigate stopped EDIT and live editable
+   Loop separately at 125 BPM and speed 6. Record the row step and verify the
+   cursor, static highlight, transport follow and committed note rows.
+   [#594](https://github.com/syncomm/voodootrackerx/issues/594)
+3. **Space replay and Play-from-cursor.** Design consistent replay and restart
+   behavior across loaded and editable documents under the separate pre-v1
+   usability scope.
+   [Composition and performance usability](#post-v05-pre-v1--composition-and-performance-usability)
+4. **Structured selection and clipboard.** Add row/block selection and
+   Cut/Copy/Paste/Select All for structured pattern data. Preserve loaded
+   read-only behavior, document identity, field boundaries, and one Undo action
+   per edit.
+5. **Pattern length.** Add adjustment of an existing pattern's row count with
+   explicit handling of preserved and removed rows, exact Undo, and stable
+   order references. New and Duplicate currently retain the existing pattern
+   length.
 
 Broader loop ranges and live retargeting remain separately scoped transport
 enhancements. Additional arrangement utilities and shortcuts require a concrete
@@ -462,10 +468,16 @@ value-owned instrument/sample model.
 
 ### Remaining milestones
 
-- **Instrument lifecycle:** add instrument Duplicate, confirmed Clear in place,
-  and reference-preserving reorder. New/Rename Instrument and the sample
-  lifecycle above are already implemented. Instrument moves must preserve
-  pattern references and the complete sample/keymap value.
+- **Graphical keymap ownership editing.** Prioritize range assignment and
+  ownership-boundary resizing over the canonical keymap and the current
+  ADR 013 projection.
+  [Composition and performance usability](#post-v05-pre-v1--composition-and-performance-usability)
+- **Instrument lifecycle.** Design contextual creation and confirmed Clear in
+  place. Define Delete and its reference consequences before authorizing it.
+  Add Duplicate and reference-preserving reorder over the complete sample and
+  keymap value. Preserve the existing New/Rename Instrument and sample lifecycle
+  and valid references to unpopulated slots.
+  [#595](https://github.com/syncomm/voodootrackerx/issues/595)
 - **Envelope and autovibrato controls:** make represented envelope points,
   enable/sustain/loop/fadeout state, and autovibrato parameters editable through
   `applyEdit`. Current displays/selectors work, while mutation controls remain
@@ -488,11 +500,8 @@ value-owned instrument/sample model.
   Same-instrument sample Duplicate, audio import/Replace, and supported
   whole-document Make Editable Copy remain shipped.
 
-Graphical range assignment and ownership-boundary editing are prioritized in the
-[post-v0.5 composition usability scope](#post-v05-pre-v1--composition-and-performance-usability)
-under ADR 013. Move Up/Down sample convenience controls
-remain deferred over the existing Move/Swap transaction. Scope these additions
-separately without reopening manual mapping or the completed sample lifecycle.
+Move Up/Down sample convenience controls remain deferred over the existing
+Move/Swap transaction.
 
 Exit: usable instrument/sample creation, editing, and interchange with exact
 routing, Undo/Redo, and supported XM round-trip preservation for the approved
@@ -653,30 +662,17 @@ closed and the final release gate to pass.
 
 ## Post-v0.5 — Operational Consolidation And Documentation Lifecycle
 
-In C16-03, inventory the desktop and Tartarus checkouts, worktrees,
-branches, stashes, ignored and untracked work, build output, private
-compositions and diagnostics, stable qualification ledger and seals, and
-external tools. Recheck remote ref reachability and content equivalence.
-Propose KEEP, ARCHIVE and REMOVE lists with dependencies, disk impact and an
-exact deletion plan. Preserve the dirty #566 observer, distinct unmerged work,
-intentional archives, the trusted ledger and the stable executor checkout.
-Back up dirty, ignored and untracked files as well as Git objects. Verify
-restore before Gregory approves removal. Restore ordinary development
-checkouts to synchronized main where safe and retain required qualification
-infrastructure.
-
-Audit documentation authority, inbound links, tool and test references, and
-current applicability. Move genuinely superseded nonauthoritative material to
-`docs/archive/` with a short reason, replacement link and index entry.
-Preserve active ADRs, domain docs, stable anchors, templates and runbooks.
-Keep historical reports and release notes discoverable and verify links and
-bootstrap retrieval. Focus release closeout on current status and leave this
-inventory and archival work until after publication.
+C16-03 operational consolidation is **CLOSED**. The completed scope covers
+checkout and branch disposition, preservation of recovery evidence and
+qualification infrastructure, and the return to synchronized `main` for
+ordinary development. Active ADRs, domain docs and stable anchors remain
+authoritative within their scope. Archived evidence and release notes retain
+their historical role.
 
 ## Post-v0.5 — Focused Architecture Simplification And Responsibility-Boundary Assessment
 
-After operational consolidation, assess production reachability and ownership of
-legacy Swift timer/note-trigger paths, the Swift reference/spec mixer and shared
+Assess production reachability and ownership of legacy Swift timer/note-trigger
+paths, the Swift reference/spec mixer and shared
 production types, the hybrid Swift/C parser, runtime/offline event application and
 state reconstruction, and preparation, diagnostics and real-time rendering.
 Review mixed responsibilities in AppDelegate, PlaybackEngine,
@@ -693,30 +689,22 @@ parser unification or cosmetic cleanup.
 
 ### Qualification infrastructure simplification
 
-C16-02 is **CLOSED** with risk-proportionate CI and targeted physical placement.
-The [qualification policy](design/native-ci-workload-recommendation.md) retains
-native, real-time and PCM coverage, exact bindings, failure and reboot custody,
-independent replay and one approval per physical campaign. C16-03 operational
-consolidation is next and gates substantial Phase 3 work.
+C16-02 is **CLOSED** with risk-proportionate CI and targeted physical placement
+adopted through #589. The qualification policy retains native, real-time and PCM
+coverage, exact bindings, failure and reboot custody, independent replay and
+one approval per physical campaign.
+[#589](https://github.com/syncomm/voodootrackerx/pull/589)
+· [Qualification policy](design/native-ci-workload-recommendation.md)
 
 ### Legacy Audio Backend Retirement and AUv3 Readiness
 
-C16-04 assesses any remaining AVAudioPlayerNode, AVAudioUnitVarispeed and AVAudioSourceNode
-implementation, the retired `av_audio` environment compatibility value, the
-duplicate `c_mixer`/`c_mixer_coreaudio` identities, always-true `usesRuntimeCMixer` branches,
-and the active AVAudioEngine sample-rate probe. Distinguish unreachable legacy
-implementation, intentional compatibility aliases, active functionality and
-reusable host abstraction. Favor reusable engine/session interfaces consistent
-with [ADR 011](decisions/011-post-v1-auv3-tracker-instrument-direction.md)'s shared
-headless C-compatible engine and future host-driven macOS AUv3 adapter. The
-AVAudio runtime backend remains retired. AUv3 implementation remains post-v1.
-
-Legacy backend retirement and duplicate-path consolidation require separate
-implementation approval after the assessment. The v1.0 freeze permits changes
-to frozen behavior or ownership for a reproducible critical defect with explicit
-approval and focused full qualification. Backend structural consolidation that
-touches frozen implementation belongs after v1.0 or under an expressly approved
-freeze exception.
+C16-04 legacy backend assessment is **CLOSED**. The AVAudio runtime backend
+remains retired. The `c_mixer` and `c_mixer_coreaudio` startup aliases, the
+retired `av_audio` fallback and the existing sample-rate probe remain within
+the backend freeze. Further cleanup is deferred under the Phase 2 freeze
+gate. AUv3 implementation remains post-v1 under ADR 011.
+[Phase 2 exit gate](#current-target--exit-gate)
+· [ADR 011](decisions/011-post-v1-auv3-tracker-instrument-direction.md)
 
 ## Post-v0.5, pre-v1 — Composition and Performance Usability
 
@@ -733,7 +721,7 @@ records the observed composition usability boundaries. The
    [Policy B](decisions/012-from-scratch-instrument-sample-composition-model.md#accepted-superseding-routing-clarification-policy-b)
    routing absence and strict sample resolution, direct Sample Editor audition,
    keymapped routes, XM persistence and one atomic `applyEdit`/Undo gesture.
-2. **Consistent Space Stop and Play-from-cursor.** Use consistent cold row
+2. **Consistent Space stop/replay and Play-from-cursor.** Use consistent cold row
    restart for loaded and editable documents, with explicit restart commands
    and the existing separate Play Current Pattern meaning. Preserve native C
    head capture, canonical navigation independent of content edits, effective

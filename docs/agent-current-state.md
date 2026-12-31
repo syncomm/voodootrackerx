@@ -27,13 +27,19 @@ The [C16-02 workload policy](design/native-ci-workload-recommendation.md) select
 Linux checks for verified documentation, named app coverage for bounded
 composition work, and full native admission and ROWSTACK1 for high-risk or
 integrated changes. Weekly and explicit-SHA hosted native runs remain full
-surveillance. Existing native obligations use the physical admission gate. The separate
-[physical idle and cold-start obligation](roadmap.md#physical-idle-and-cold-start-qualification)
-is **CLOSED** for the qualified product source and physical route. The historical
-hosted stalls remain in [#566](https://github.com/syncomm/voodootrackerx/issues/566)
-for nonblocking monitoring within the qualified physical scope. The cause of
-the hosted stalls remains unresolved. The C3 composition and tracker input
-contract is CLOSED through [#585](https://github.com/syncomm/voodootrackerx/pull/585).
+surveillance. The physical idle and cold-start obligation is **CLOSED** for the
+qualified product source and physical route.
+[Physical qualification](roadmap.md#physical-idle-and-cold-start-qualification)
+
+The split Debug image verification fix closes #591. The #592 merge makes the
+narrow mechanical verifier-correction procedure active and exhausts its
+one-time adoption transition.
+[#591](https://github.com/syncomm/voodootrackerx/issues/591)
+· [#592](https://github.com/syncomm/voodootrackerx/pull/592)
+· [Evidence reuse policy](design/native-ci-workload-recommendation.md#mechanical-evidence-checker-corrections)
+
+The C3 composition and tracker input contract is CLOSED through
+[#585](https://github.com/syncomm/voodootrackerx/pull/585).
 The release packaging contract is admitted through
 [#586](https://github.com/syncomm/voodootrackerx/pull/586). C4 candidate
 qualification is CLOSED on its build inputs. The paired Linear and loaded
@@ -697,10 +703,18 @@ and normalization details.
   current playback head, including timing changes at a repeated row coordinate.
   Pending Play shows starting values. Stop restores the current source's
   starting values. See the [timing control behavior](tracker-behavior-spec.md#speed-and-bpm).
-- Note entry writes the selected instrument; key-off and field clearing work.
-  Direct hexadecimal field edits are not wired through the app handler. Cursor
-  navigation and display-text selection work; structured pattern clipboard
-  menu actions remain disabled.
+- Note entry writes the selected instrument. Key-off and field clearing work.
+  On `main`, EDIT accepts instrument and volume bytes, effect commands and
+  effect parameters in stopped editable patterns and the installed editable
+  Loop pattern. Two-digit fields show a draft until a valid second digit
+  completes the entry.
+  Each changed field uses canonical Undo and, in editable Loop, the existing
+  pattern refresh. Instrument references to unpopulated slots retain their
+  numbers and export with empty XM headers. The published `v0.5.0-alpha.1`
+  DMG predates direct field entry. [#590](https://github.com/syncomm/voodootrackerx/pull/590)
+- Cursor navigation and display-text selection work. Structured pattern
+  clipboard actions remain disabled. Existing-pattern length adjustment
+  remains planned.
 - The tracker admits musical text keys without Command, Control, Option or
   Function modifiers. Modified shortcuts retain AppKit routing. The admitted
   physical key releases its exact preview generation across modifier changes.
@@ -746,11 +760,8 @@ Nonzero Fxx timing and the supported Linear/Amiga portamento units are corrected
 The [closure matrix](ft2-xm-closure-matrix.md) records the qualified XM
 playback scope, intentional differences and outstanding compatibility
 boundaries. XM support classification separates implementation, FT2 closure,
-memory and mode coverage. Substantial Phase 3 work follows operational
-consolidation. Direct instrument, volume and effect field editing comes first.
-Structured selection and clipboard follow, then existing-pattern length
-adjustment. Deeper instrument and sample editing is Phase 4.
-[Roadmap](roadmap.md#phase-3--pattern-and-song-editing)
+memory and mode coverage. The Phase 3 roadmap owns the pending editor
+follow-ups and milestone sequence. [Roadmap](roadmap.md#phase-3--pattern-and-song-editing)
 
 ## Focused context pointers
 

@@ -1972,6 +1972,13 @@ struct BlankTrackerDocument: Equatable {
     }
 
     mutating func clearField(_ field: EditablePatternCellField, row: Int, channel: Int, patternIndex: Int? = nil) -> Bool {
+        editField(field, byte: nil, row: row, channel: channel, patternIndex: patternIndex)
+    }
+
+    /// Replaces the exact field byte. A nil byte clears the field using its normal Clear behavior.
+    mutating func editField(
+        _ field: EditablePatternCellField, byte: UInt8?, row: Int, channel: Int, patternIndex: Int?
+    ) -> Bool {
         let targetPatternIndex = patternIndex ?? currentPatternIndex
         guard let storageIndex = patterns.firstIndex(where: { $0.index == targetPatternIndex }),
               patterns[storageIndex].rows.indices.contains(row),
@@ -1980,7 +1987,7 @@ struct BlankTrackerDocument: Equatable {
         }
 
         let cell = patterns[storageIndex].rows[row][channel]
-        let updated = cell.clearing(field)
+        guard let updated = cell.editing(field, byte: byte) else { return false }
         if cell != updated {
             patterns[storageIndex].rows[row][channel] = updated
         }
@@ -2463,18 +2470,20 @@ struct BlankTrackerDocument: Equatable {
 }
 
 private extension XMPatternEventCell {
-    func clearing(_ field: EditablePatternCellField) -> XMPatternEventCell {
+    func editing(_ field: EditablePatternCellField, byte: UInt8?) -> XMPatternEventCell? {
+        let value = byte ?? 0
         switch field {
         case .note:
+            guard byte == nil else { return nil }
             return XMPatternEventCell(note: 0, instrument: 0, volumeColumn: volumeColumn, effectType: effectType, effectParam: effectParam)
         case .instrument:
-            return XMPatternEventCell(note: note, instrument: 0, volumeColumn: volumeColumn, effectType: effectType, effectParam: effectParam)
+            return XMPatternEventCell(note: note, instrument: value, volumeColumn: volumeColumn, effectType: effectType, effectParam: effectParam)
         case .volume:
-            return XMPatternEventCell(note: note, instrument: instrument, volumeColumn: 0, effectType: effectType, effectParam: effectParam)
+            return XMPatternEventCell(note: note, instrument: instrument, volumeColumn: value, effectType: effectType, effectParam: effectParam)
         case .effectType:
-            return XMPatternEventCell(note: note, instrument: instrument, volumeColumn: volumeColumn, effectType: 0, effectParam: effectParam)
+            return XMPatternEventCell(note: note, instrument: instrument, volumeColumn: volumeColumn, effectType: value, effectParam: effectParam)
         case .effectParam:
-            return XMPatternEventCell(note: note, instrument: instrument, volumeColumn: volumeColumn, effectType: effectType, effectParam: 0)
+            return XMPatternEventCell(note: note, instrument: instrument, volumeColumn: volumeColumn, effectType: effectType, effectParam: value)
         }
     }
 }

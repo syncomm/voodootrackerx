@@ -13,9 +13,14 @@ struct EditableTrackerEditTarget: Equatable {
     let liveLoopEpoch: UInt64?
 }
 
+enum EditableTrackerCellEdit {
+    case key(PatternEditInput)
+    case fieldByte(UInt8)
+}
+
 enum EditableTrackerEditResult {
     case rejected
-    case unchanged(row: Int)
+    case unchanged(PatternCursor)
     case committed
 }
 
@@ -23,7 +28,7 @@ enum EditableDocumentEditApplication {
     case content
     case songOrder
     case clearSong
-    case trackerEntry(row: Int, livePatternIndex: Int?)
+    case trackerEntry(cursor: PatternCursor, livePatternIndex: Int?)
 }
 
 /// Loaded modules carry no editable value or source-path ownership into this boundary.
@@ -230,10 +235,10 @@ final class EditableDocumentEditCoordinator {
         return applyEdit(label: label, from: before, to: updated, version: version, application: application)
     }
 
-    /// Validates the current tracker target and applies only the cell operation represented by the key.
-    /// A handled, unchanged cell still advances the cursor, without entering the Undo transaction.
+    /// Validates the current tracker target and applies one complete cell edit.
+    /// A handled, unchanged cell returns the next cursor without entering the Undo transaction.
     @discardableResult
-    func applyEdit(_ input: PatternEditInput, at target: EditableTrackerEditTarget) -> EditableTrackerEditResult {
+    func applyEdit(_ edit: EditableTrackerCellEdit, at target: EditableTrackerEditTarget) -> EditableTrackerEditResult {
         let context = contextProvider()
         guard !isApplyingSnapshot, trackerTargetProvider() == target, versionProvider() == target.version,
               (target.liveLoopEpoch == nil) == (context.documentAvailableForMutation != nil),
@@ -241,33 +246,49 @@ final class EditableDocumentEditCoordinator {
               let pattern = before.pattern(for: target.patternIndex) else { return .rejected }
         let (row, channel) = (target.cursor.row, target.cursor.channel)
         var updated = before
+        var nextCursor = target.cursor
         let actionName: String
         let accepted: Bool
-        switch input {
-        case let .noteKey(key, false) where target.cursor.field == .note:
+        switch edit {
+        case let .key(.noteKey(key, false)) where target.cursor.field == .note:
             actionName = "Enter Note"
             accepted = updated.enterNote(trackerKey: key, octave: target.octave, row: row,
                                          channel: channel, patternIndex: target.patternIndex)
-        case .keyOff where target.cursor.field == .note:
+        case .key(.keyOff) where target.cursor.field == .note:
             actionName = "Enter Key-Off"
             accepted = updated.enterKeyOff(row: row, channel: channel, patternIndex: target.patternIndex)
-        case .clearField:
+        case .key(.clearField):
             actionName = "Clear Field"
             accepted = updated.clearField(target.cursor.field.editableCellField, row: row,
                                           channel: channel, patternIndex: target.patternIndex)
+        case let .fieldByte(value):
+            switch target.cursor.field {
+            case .note: return .rejected
+            case .instrument: actionName = "Enter Instrument Number"
+            case .volume: actionName = "Enter Volume Byte"
+            case .effectParam: actionName = "Enter Effect Parameter"
+            case .effectType:
+                guard XMEffectCommandDisplay.commandLetter(forEffectType: value) != nil else { return .rejected }
+                actionName = "Enter Effect Command"
+                nextCursor.field = .effectParam
+            }
+            accepted = updated.editField(target.cursor.field.editableCellField, byte: value, row: row,
+                                         channel: channel, patternIndex: target.patternIndex)
         default:
             return .rejected
         }
         guard accepted else { return .rejected }
-        let nextRow = TrackerEditStep.advancedRow(after: row, rowCount: pattern.rowCount)
+        if nextCursor.field == target.cursor.field {
+            nextCursor.row = TrackerEditStep.advancedRow(after: row, rowCount: pattern.rowCount)
+        }
         let committed = applyEdit(
             label: actionName, from: before, to: updated, version: target.version,
             application: .trackerEntry(
-                row: nextRow,
+                cursor: nextCursor,
                 livePatternIndex: target.liveLoopEpoch == nil ? nil : target.patternIndex
             )
         )
-        return committed ? .committed : .unchanged(row: nextRow)
+        return committed ? .committed : .unchanged(nextCursor)
     }
 
     private func applyEdit(

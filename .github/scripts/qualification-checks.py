@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import posixpath
 import re
 import subprocess
@@ -14,6 +15,9 @@ from urllib.request import Request, urlopen
 
 
 APP = "VoodooTrackerXTests"
+PRODUCTS = Path("build/Build/Products")
+APP_IMAGE = PRODUCTS / "Debug/VoodooTrackerX.app/Contents/MacOS/VoodooTrackerX"
+TESTS_IMAGE = PRODUCTS / f"Debug/{APP}.xctest/Contents/MacOS/{APP}"
 PROJECT = "app/VoodooTrackerX/VoodooTrackerX.xcodeproj"
 RESULT_BUNDLE = "ordinary.xcresult"
 FENCE = chr(96) * 3
@@ -174,6 +178,120 @@ def package_result(log, expected=None):
     return receipt
 
 
+def focused_inputs():
+    """Identify and hash the exact focused build products, including an optional Debug dylib."""
+    plans = list(PRODUCTS.glob("VoodooTrackerX*.xctestrun"))
+    require(len(plans) == 1, "missing or ambiguous Xcode test plan")
+    dylibs = list(APP_IMAGE.parent.glob("*.debug.dylib"))
+    require(not dylibs or dylibs == [APP_IMAGE.with_suffix(".debug.dylib")],
+            "unrelated or ambiguous application Debug dylib")
+    paths = {"launcher": APP_IMAGE, "tests": TESTS_IMAGE, "app_code": dylibs[0] if dylibs else APP_IMAGE,
+             "app_info": APP_IMAGE.parents[1] / "Info.plist", "tests_info": TESTS_IMAGE.parents[1] / "Info.plist",
+             "xctestrun": plans[0]}
+    identities = {}
+    for path in set(paths.values()):
+        require(path.is_file() and path.resolve() == path.absolute(), f"missing or aliased build product: {path}")
+        stat = path.stat()
+        identities[path] = (file_sha(path), stat.st_dev, stat.st_ino)
+    return paths, {role: identities[path] for role, path in paths.items()}
+
+
+def load_values(commands, command, field):
+    """Read path values from one kind of Mach-O load command."""
+    return re.findall(rf"(?m)^\s*cmd {command}\s*\n\s*cmdsize \d+\s*\n\s*{field} (.+) \(offset \d+\)$",
+                      commands)
+
+
+def verify_focused_images(paths, arch, *, native, asan):
+    """Verify the app code selected by the launcher and the XCTest image."""
+    for image, info in (("launcher", "app_info"), ("tests", "tests_info")):
+        require(plistlib.loads(paths[info].read_bytes()).get("CFBundleExecutable") == paths[image].name,
+                f"bundle executable does not match: {paths[info]}")
+    if native:
+        for path in {paths[role] for role in ("launcher", "app_code", "tests")}:
+            require(output("xcrun", "lipo", "-archs", str(path)) == "arm64", f"non-native image: {path}")
+
+    def inspect(path):
+        return output("xcrun", "otool", "-arch", arch, "-l", str(path))
+
+    launcher, app_code, tests = (paths[role] for role in ("launcher", "app_code", "tests"))
+    launcher_commands = app_commands = inspect(launcher)
+    launcher_debug_loads = [name for name in load_values(launcher_commands, "LC_LOAD_DYLIB", "name")
+                            if name.endswith(".debug.dylib")]
+    marker = re.findall(r"(?m)^\s*sectname __debug_dylib\s*\n\s*segname __TEXT$", launcher_commands)
+    if app_code == launcher:
+        require(not marker and not launcher_debug_loads, "launcher references a missing application Debug dylib")
+    else:
+        # Xcode embeds the entry image's filename and loads its matching install name.
+        install_name = f"@rpath/{app_code.name}"
+        require(len(marker) == 1 and launcher_debug_loads == [install_name],
+                "application Debug dylib is not associated with the launcher")
+        section = output("xcrun", "otool", "-arch", arch, "-X", "-s", "__TEXT", "__debug_dylib", str(launcher))
+        words = [bytes.fromhex(word) for line in section.splitlines() for word in line.split()[1:]]
+        if arch == "arm64":
+            # otool prints full little-endian words and trailing bytes separately on arm64.
+            require(all(len(word) in (1, 4) for word in words), "unexpected launcher Debug dylib word size")
+            words = [word[::-1] for word in words]
+        path_bytes = b"".join(words)
+        require(path_bytes.removesuffix(b"\0") == app_code.name.encode(), "launcher Debug dylib path does not match")
+        resolved = set()
+        for rpath in load_values(launcher_commands, "LC_RPATH", "path"):
+            base, _, tail = rpath.partition("/")
+            directory = launcher.parent / tail if base in {"@loader_path", "@executable_path"} else Path(rpath)
+            require(base in {"@loader_path", "@executable_path"} or directory.is_absolute(),
+                    "unverifiable launcher runpath")
+            candidate = directory / app_code.name
+            if candidate.exists():
+                resolved.add(candidate.resolve())
+        require(resolved == {app_code.resolve()}, "launcher Debug dylib resolution is missing or ambiguous")
+        app_commands = inspect(app_code)
+        require(load_values(app_commands, "LC_ID_DYLIB", "name") == [install_name],
+                "application Debug dylib install name does not match")
+
+    tests_commands = inspect(tests)
+    if asan:
+        for image, commands in ((app_code, app_commands), (tests, tests_commands)):
+            dependencies = load_values(commands, "LC_LOAD_DYLIB", "name")
+            require(any(Path(name).name == "libclang_rt.asan_osx_dynamic.dylib" for name in dependencies),
+                    f"ASan linkage was not verified: {image}")
+            require("__asan_" in output("xcrun", "nm", "-arch", arch, "-u", str(image)),
+                    f"ASan symbols were not verified: {image}")
+
+
+def verify_focused_test_plan(path):
+    """Verify that the generated plan runs the bound XCTest bundle."""
+    plan = plistlib.loads(path.read_bytes())
+    configurations = plan.get("TestConfigurations")
+    targets = ([plan.get(APP, {})] if configurations is None else
+               [target for config in configurations if config.get("IsEnabled", True)
+                for target in config["TestTargets"]])
+    bundle = TESTS_IMAGE.parent.parent.parent.relative_to(PRODUCTS)
+    require(len(targets) == 1 and targets[0].get("TestBundlePath") == f"__TESTROOT__/{bundle}",
+            "Xcode test plan does not identify the focused XCTest bundle")
+
+
+def focused_app_check(plan, command, test_command, cases, bundle, *, arch, native, asan):
+    """Build once, inspect the actual images, and run the bound plan without building."""
+    check_source(plan)
+    execute(command + ["build-for-testing"])
+    paths, identities = focused_inputs()
+    verify_focused_images(paths, arch, native=native, asan=asan)
+    verify_focused_test_plan(paths["xctestrun"])
+    require((paths, identities) == focused_inputs(), "focused test image or plan changed during inspection")
+    check_source(plan)
+    execute(test_command + ["-xctestrun", str(paths["xctestrun"]), "-resultBundlePath", str(bundle)] +
+            [f"-only-testing:{APP}/{case}" for case in cases] + ["test-without-building"])
+    require((paths, identities) == focused_inputs(), "focused test image or plan changed during execution")
+    check_source(plan)
+    images = {"binaries": [identities[key][0] for key in ("launcher", "tests")],
+              "bundle_info": [identities[key][0] for key in ("app_info", "tests_info")],
+              "xctestrun": identities["xctestrun"][0],
+              "xctestrun_path": str(paths["xctestrun"].relative_to(PRODUCTS)),
+              "app_code": {"path": str(paths["app_code"].relative_to(PRODUCTS)),
+                           "sha256": identities["app_code"][0]}}
+    return test_result(bundle, cases, arm64=native)[1], images
+
+
 def app_checks(plan, manifest, root):
     """Execute full ordinary Debug or one source-bound focused build and test plan."""
     check_source(plan)
@@ -184,27 +302,14 @@ def app_checks(plan, manifest, root):
     xcode = ["xcodebuild", "-project", PROJECT, "-scheme", "VoodooTrackerX", "-configuration", "Debug",
              "-destination", dest, "-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO"]
     full = plan["risk"] in "EF"
-    app_image = Path("build/Build/Products/Debug/VoodooTrackerX.app/Contents/MacOS/VoodooTrackerX")
-    tests_image = Path(f"build/Build/Products/Debug/{APP}.xctest/Contents/MacOS/{APP}")
     images = {}
 
     def select(settings, cases, label):
-        command = xcode + settings
-        execute(command + ["build-for-testing"])
-        before = [file_sha(image) for image in (app_image, tests_image)]
-        plans = list(Path("build/Build/Products").glob("VoodooTrackerX*.xctestrun"))
-        require(len(plans) == 1, "missing or ambiguous Xcode test plan")
-        test_plan = file_sha(plans[0])
-        if settings:
-            require(all("libclang_rt.asan_osx_dynamic" in output("xcrun", "otool", "-L", str(image))
-                        for image in (app_image, tests_image)), "ASan linkage was not verified")
-        bundle = root / f"{label}.xcresult"
-        execute(command + ["-resultBundlePath", str(bundle)] +
-                [f"-only-testing:{APP}/{case}" for case in cases] + ["test-without-building"])
-        require(before == [file_sha(image) for image in (app_image, tests_image)]
-                and test_plan == file_sha(plans[0]), "focused test image or plan changed")
-        images[label] = {"binaries": before, "xctestrun": test_plan}
-        return test_result(bundle, cases, arm64=native)[1]
+        test_command = ["xcodebuild", "-destination", dest, "-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO"]
+        result, images[label] = focused_app_check(
+            plan, xcode + settings, test_command + settings, cases, root / f"{label}.xcresult",
+            arch=host["machine"], native=native, asan=bool(settings))
+        return result
 
     results = {}
     if full:
@@ -213,7 +318,7 @@ def app_checks(plan, manifest, root):
         execute(xcode + ["-resultBundlePath", str(bundle)] +
                 [f"-skip-testing:{APP}/{case}" for case in exclusions] + ["test"])
         names, results["app"] = test_result(bundle)
-        images["app"] = [file_sha(image) for image in (app_image, tests_image)]
+        images["app"] = [file_sha(image) for image in (APP_IMAGE, TESTS_IMAGE)]
         require(not (set(names) & set(exclusions)), "relocated host selectors executed in ordinary Debug")
         if plan["incumbent"] or output("git", "rev-parse", "HEAD:app", "HEAD:tests").split() == manifest["app_test_trees"]:
             key = "ordinary_app_baseline" if plan["incumbent"] else "ordinary_app_relocated"

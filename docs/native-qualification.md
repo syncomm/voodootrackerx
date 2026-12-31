@@ -3,8 +3,9 @@
 Full native E/F qualification uses the approved external foreground executor
 on a physical arm64 Mac. E/F requires ordinary hosted checks and ROWSTACK1
 default-worker ASan. The [workload policy](design/native-ci-workload-recommendation.md)
-owns lighter PR scopes and the full weekly/manual hosted runs. The maintainer
-enforces admission in merge review.
+owns lighter PR scopes, eligibility for reuse of sealed physical evidence and
+the full weekly/manual hosted runs. The maintainer enforces admission in merge
+review.
 
 ## Scope and approval
 
@@ -94,6 +95,64 @@ Strict global idle/cold and VTX-D1-001 retain their own gates. #566 tracks
 nonblocking hosted reliability within the qualified physical scope.
 The [Phase 2 exit gate](roadmap.md#current-target--exit-gate) records the v0.5
 publication and backend freeze status.
+
+## Reusing sealed physical evidence
+
+For an eligible [mechanical evidence-checker correction](design/native-ci-workload-recommendation.md#mechanical-evidence-checker-corrections),
+bind the same-repository PR, base, head, integration tree and exact diff digest
+to the successful hosted ordinary and ROWSTACK1 receipts. Identify the prior
+qualified tree, seal and manifest digests, and each physical gate being credited.
+Independently verify the seal and show equivalence for each credited gate across
+product sources and dependencies, build inputs and options, fixture identities,
+protected test sources and rosters, toolchain and physical device/session profile,
+and applicable execution infrastructure. Match the relevant executor, runner
+and capture/replay inputs. Record the unchanged inputs and raw result for each
+credited gate alongside its original independent replay. Earlier evidence
+must come from an accepted sealed qualification, satisfy the current
+requirements and support the same claim under the corrected verifier.
+
+Run each affected selector fresh from the submitted integration tree on an
+approved native arm64 execution path through the corrected verifier. Use the
+trusted base's selectors, invocation requirements, configuration, profile and
+expected results. Include positive and negative tests that exercise the
+corrected behavior and rejection of invalid evidence. Use independently pinned
+verification to bind the fresh execution to exact source, command, toolchain,
+test plan and images with pre- and post-execution identity checks. Replay the
+raw result and verify its exact executed roster and applicable assertions.
+Preserve the corrected verifier identity, raw evidence and independent replay
+receipt in the approved evidence custody.
+
+A bounded hosted arm64 diagnostic can supply the fresh result for a selector
+whose proof is independent of a physical device or desktop session. Pin the
+reviewed workflow and verifier invocation outside the candidate checkout. The
+trusted base governs the selector, settings, architecture and assertions.
+Bind the hosted job, workflow revision and exact source to the raw XCTest
+result, application launcher and code image, XCTest image and executed test
+plan. Independently replay the raw artifacts against those bindings. Selectors
+that exercise physical host or device behavior retain the physical path.
+
+Record Gregory's explicit approval of the exact diff, equivalence and evidence
+digests with the admission record for that integration tree. Recheck all
+bindings after any change. For future tooling-only corrections with missing
+approval or proof for a required gate, use the full physical path. Where fresh
+evidence requires physical execution, the applicable executor, packet approval
+and custody rules still govern that run.
+
+### PR #592 adoption evidence
+
+Apply the [one-time adoption transition](design/native-ci-workload-recommendation.md#one-time-adoption-transition-for-592)
+only with Gregory's explicit approval bound to the final base, head,
+integration tree and diff. Authenticate the passing ordinary and ROWSTACK1
+receipts for that exact integration tree and execution configuration. Record
+the positive and negative verifier results, the accepted #589 seal and raw
+manifest, the equivalence bindings for every credited physical gate, and the
+fresh arm64 Debug ASan PCM result and its independent replay. Keep the two
+adverse #592 returns in custody with zero credited gates. Hold admission if
+any proof is missing or any binding changes.
+
+Resolve any held physical lease separately under this runbook before the next
+required use of that physical lane. Hosted verification and ordinary
+composition development continue under their applicable qualification scopes.
 
 ## Controller phase binding
 

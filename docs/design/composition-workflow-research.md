@@ -7,6 +7,8 @@
 
 ## Purpose
 
+The [proposed tracker editing design](tracker-editing-interaction-design.md) applies this research to selection, clipboard safety and musical controls.
+
 VoodooTracker X is an expressive musical instrument, not just an XM player or a recreation of any particular tracker. The qualified playback foundation and backend freeze allow us to focus on how composers create, modify, arrange and refine music.
 
 Our objective is to combine three strengths:

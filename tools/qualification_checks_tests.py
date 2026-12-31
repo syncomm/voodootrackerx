@@ -97,6 +97,21 @@ class FocusedImageTests(unittest.TestCase):
                 self.assertEqual(images["binaries"], [CHECKS.file_sha(self.launcher), CHECKS.file_sha(self.tests)])
                 self.assertEqual(images["xctestrun"], CHECKS.file_sha(self.run_file))
 
+    def test_arm64_dylib_path_decodes_words_and_trailing_bytes(self):
+        self.split()
+        section = ("0000000100003387\t646f6f56 72546f6f 656b6361 642e5872\n"
+                   "0000000100003397\t67756265 6c79642e 69 62")
+        self.section = section
+        self.check()
+        for original, changed in (("646f6f56", "646f6f57"), ("69 62", "62 69")):
+            with self.subTest(changed=changed):
+                self.section = section.replace(original, changed)
+                with self.assertRaisesRegex(ValueError, "path does not match"):
+                    self.check()
+        self.section = section.replace("69 62", "6962")
+        with self.assertRaisesRegex(ValueError, "word size"):
+            self.check()
+
     def test_rejects_unrelated_and_unsanitized_dylibs(self):
         self.dylib.touch()
         with self.assertRaisesRegex(ValueError, "associated"):

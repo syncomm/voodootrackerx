@@ -227,7 +227,12 @@ def verify_focused_images(paths, arch, *, native, asan):
         require(len(marker) == 1 and launcher_debug_loads == [install_name],
                 "application Debug dylib is not associated with the launcher")
         section = output("xcrun", "otool", "-arch", arch, "-X", "-s", "__TEXT", "__debug_dylib", str(launcher))
-        path_bytes = bytes.fromhex(" ".join(word for line in section.splitlines() for word in line.split()[1:]))
+        words = [bytes.fromhex(word) for line in section.splitlines() for word in line.split()[1:]]
+        if arch == "arm64":
+            # otool prints full little-endian words and trailing bytes separately on arm64.
+            require(all(len(word) in (1, 4) for word in words), "unexpected launcher Debug dylib word size")
+            words = [word[::-1] for word in words]
+        path_bytes = b"".join(words)
         require(path_bytes.removesuffix(b"\0") == app_code.name.encode(), "launcher Debug dylib path does not match")
         resolved = set()
         for rpath in load_values(launcher_commands, "LC_RPATH", "path"):

@@ -230,8 +230,16 @@ final class TrackerChromeOverlayView: NSView {
     var beatInterval: Int = PatternGridPreferences.defaultBeatAccentInterval {
         didSet { needsDisplay = true }
     }
-    var rowEntries = [RowEntry]() {
+    var bodyRowEntries = [RowEntry]() {
         didSet { needsDisplay = true }
+    }
+
+    var rowEntries: [RowEntry] {
+        guard let bodyTextView else { return [] }
+        // AppKit can move the body while resizing, after its line fragments were measured.
+        return bodyRowEntries.map { entry in
+            RowEntry(rowIndex: entry.rowIndex, rect: convert(entry.rect, from: bodyTextView))
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -966,6 +974,7 @@ final class TrackerEditorView: NSView {
         gridScrollView.drawsBackground = true
         gridScrollView.backgroundColor = trackerBackground
         gridScrollView.contentView.postsBoundsChangedNotifications = true
+        gridScrollView.contentView.postsFrameChangedNotifications = true
     }
 
     private func configureMetadataTextView() {

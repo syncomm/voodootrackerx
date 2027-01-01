@@ -4,6 +4,143 @@ import XCTest
 #if DEBUG
 @MainActor
 final class AppDocumentEditTests: XCTestCase {
+    func testFirstNoteBurstKeepsFreshTrackerHighlightAtItsInitialY() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let overlay = app.window.trackerEditorView.trackerChromeOverlayView
+        let notes: [(UInt16, String, UInt8)] = [(6, "z", 49), (7, "x", 51), (8, "c", 53)]
+
+        for bpm in [125, 32] {
+            var fixture = BlankTrackerDocument.makeDefault()
+            if bpm != fixture.tempo {
+                XCTAssertTrue(fixture.changeInitialTiming(.init(speed: 6, bpm: bpm)))
+            }
+            app.delegate.installEditableCopyForTesting(fixture)
+            if app.controls.editModeButton.state != .on {
+                app.controls.editModeButton.performClick(nil)
+            }
+            try app.focusTracker()
+            app.checkTiming(6, bpm, editable: true)
+            let initial = try XCTUnwrap(overlay.viewportState)
+            let initialEntry = overlay.rowEntries[initial.anchorRowIndex]
+            XCTAssertEqual(initialEntry.rowIndex, 0)
+            XCTAssertEqual(initial.rowHeight, initialEntry.rect.height)
+            XCTAssertTrue(initial.slotRows.prefix(initial.anchorRowIndex).allSatisfy { $0 == nil })
+            let revision = app.delegate.contentRevisionForTesting
+            var expected = fixture.pattern
+
+            for (row, note) in notes.enumerated() {
+                try app.windowKey(note.0, note.1)
+                try app.windowKey(note.0, note.1, type: .keyUp)
+                expected.rows[row][0] = .init(note: note.2, instrument: 1, volumeColumn: 0, effectType: 0, effectParam: 0)
+                XCTAssertTrue(try app.document().pattern == expected, "BPM \(bpm), note \(note.1) changed unexpected cells")
+                XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + UInt64(row + 1))
+                XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: row + 1, channel: 0, field: .note))
+                let state = try XCTUnwrap(overlay.viewportState)
+                let entry = overlay.rowEntries[state.anchorRowIndex]
+                XCTAssertEqual(entry.rowIndex, row + 1)
+                XCTAssertEqual(entry.rect.minY, initialEntry.rect.minY, "BPM \(bpm), note \(note.1)")
+            }
+
+            for _ in notes {
+                try app.checkHistory(undo: "Enter Note")
+                try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+            }
+            XCTAssertEqual(try app.document().pattern, fixture.pattern)
+            XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        }
+    }
+
+    func testFirstEditableLoopFollowKeepsFreshTrackerHighlightAtItsInitialY() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let overlay = app.window.trackerEditorView.trackerChromeOverlayView
+        let initial = try XCTUnwrap(overlay.viewportState)
+        let initialY = overlay.rowEntries[initial.anchorRowIndex].rect.minY
+        app.controls.editModeButton.performClick(nil)
+        try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+        try app.focusTracker()
+        XCTAssertTrue(app.engine.isPatternLoopPlaybackActive)
+        let epoch = app.engine.timingTransportEpoch
+
+        try app.windowKey(6, "z")
+        try app.windowKey(6, "z", type: .keyUp)
+        try app.windowKey(7, "x")
+        try app.windowKey(7, "x", type: .keyUp)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 2)
+        let stepped = try XCTUnwrap(overlay.viewportState)
+        XCTAssertEqual(overlay.rowEntries[stepped.anchorRowIndex].rowIndex, 2)
+        XCTAssertEqual(overlay.rowEntries[stepped.anchorRowIndex].rect.minY, initialY)
+
+        let frame = 6 * 960 + 128
+        XCTAssertEqual(app.renderThrough(frame, from: 0), frame)
+        app.engine.advanceOneTick()
+        XCTAssertEqual(app.engine.currentPublishedFollowPosition?.source, .cMixerSampleTime)
+        XCTAssertEqual(app.engine.currentPublishedFollowPosition?.position.rowIndex, 1)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .note))
+        let followed = try XCTUnwrap(overlay.viewportState)
+        XCTAssertEqual(overlay.rowEntries[followed.anchorRowIndex].rowIndex, 1)
+        XCTAssertEqual(overlay.rowEntries[followed.anchorRowIndex].rect.minY, initialY)
+        XCTAssertEqual(app.engine.timingTransportEpoch, epoch)
+        XCTAssertEqual(try app.document().pattern.rows.prefix(2).map { $0[0].note }, [49, 51])
+        try app.windowKey(8, "c")
+        try app.windowKey(8, "c", type: .keyUp)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 2, channel: 0, field: .note))
+        XCTAssertEqual(try app.document().pattern.rows.prefix(2).map { $0[0].note }, [49, 53])
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        app.controls.stopButton.performClick(nil)
+        try app.checkHistory(undo: "Enter Note")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(try app.document().pattern.rows.prefix(2).map { $0[0].note }, [49, 51])
+    }
+
+    func testTrackerGutterFollowsMatrixGeometryThroughWindowResize() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let window = try XCTUnwrap(app.window.window)
+        let chrome = app.window.trackerEditorView.trackerChromeOverlayView
+        app.controls.editModeButton.performClick(nil)
+        try app.focusTracker()
+        try app.windowKey(6, "z")
+        try app.windowKey(6, "z", type: .keyUp)
+
+        let originalFrame = window.frame
+        var largerFrame = originalFrame
+        largerFrame.origin.y -= 36
+        largerFrame.size.width += 80
+        largerFrame.size.height += 36
+
+        let nextNotes: [(UInt16, String)] = [(7, "x"), (8, "c")]
+        for (index, frame) in [largerFrame, originalFrame].enumerated() {
+            window.setFrame(frame, display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let row = index + 1
+            XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: row, channel: 0, field: .note))
+
+            let state = try XCTUnwrap(chrome.viewportState)
+            let gutter = chrome.rowEntries[state.anchorRowIndex]
+            let layout = try XCTUnwrap(app.text.layoutManager)
+            let field = try XCTUnwrap(app.text.activeFieldRange)
+            let glyph = layout.glyphRange(forCharacterRange: field, actualCharacterRange: nil)
+            let line = layout.lineFragmentUsedRect(forGlyphAt: glyph.location, effectiveRange: nil)
+            let origin = app.text.textContainerOrigin
+            let body = chrome.convert(line.offsetBy(dx: origin.x, dy: origin.y), from: app.text)
+            XCTAssertEqual(gutter.rowIndex, row)
+            XCTAssertEqual(gutter.rect.minY, body.minY, "window size \(frame.size)")
+            XCTAssertEqual(gutter.rect.height, body.height)
+
+            let note = nextNotes[index]
+            try app.windowKey(note.0, note.1)
+            try app.windowKey(note.0, note.1, type: .keyUp)
+            let afterEntry = try XCTUnwrap(chrome.viewportState)
+            let nextGutter = chrome.rowEntries[afterEntry.anchorRowIndex]
+            XCTAssertEqual(nextGutter.rowIndex, row + 1)
+            XCTAssertEqual(nextGutter.rect.minY, gutter.rect.minY,
+                "window size \(frame.size), slots \(state.visibleRowCount) before and \(afterEntry.visibleRowCount) after entry")
+        }
+    }
+
     func testTrackerAndSongOrderActionsShareOneChronologicalHistory() throws {
         let app = try AppEditHarness()
         defer { app.close() }

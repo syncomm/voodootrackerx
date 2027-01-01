@@ -15,7 +15,7 @@ struct EditableTrackerEditTarget: Equatable {
 
 enum EditableTrackerCellEdit {
     case key(PatternEditInput)
-    case fieldByte(UInt8)
+    case fieldByte(UInt8, completesEffectEntry: Bool = false)
 }
 
 enum EditableTrackerEditResult {
@@ -238,7 +238,9 @@ final class EditableDocumentEditCoordinator {
     /// Validates the current tracker target and applies one complete cell edit.
     /// A handled, unchanged cell returns the next cursor without entering the Undo transaction.
     @discardableResult
-    func applyEdit(_ edit: EditableTrackerCellEdit, at target: EditableTrackerEditTarget) -> EditableTrackerEditResult {
+    func applyEdit(
+        _ edit: EditableTrackerCellEdit, at target: EditableTrackerEditTarget, editStep: Int = TrackerEditStep.defaultStep
+    ) -> EditableTrackerEditResult {
         let context = contextProvider()
         guard !isApplyingSnapshot, trackerTargetProvider() == target, versionProvider() == target.version,
               (target.liveLoopEpoch == nil) == (context.documentAvailableForMutation != nil),
@@ -261,7 +263,7 @@ final class EditableDocumentEditCoordinator {
             actionName = "Clear Field"
             accepted = updated.clearField(target.cursor.field.editableCellField, row: row,
                                           channel: channel, patternIndex: target.patternIndex)
-        case let .fieldByte(value):
+        case let .fieldByte(value, _):
             switch target.cursor.field {
             case .note: return .rejected
             case .instrument: actionName = "Enter Instrument Number"
@@ -279,7 +281,10 @@ final class EditableDocumentEditCoordinator {
         }
         guard accepted else { return .rejected }
         if nextCursor.field == target.cursor.field {
-            nextCursor.row = TrackerEditStep.advancedRow(after: row, rowCount: pattern.rowCount)
+            nextCursor.row = TrackerEditStep.advancedRow(after: row, rowCount: pattern.rowCount, editStep: editStep)
+            if target.cursor.field == .effectParam, case .fieldByte(_, completesEffectEntry: true) = edit {
+                nextCursor.field = .effectType
+            }
         }
         let committed = applyEdit(
             label: actionName, from: before, to: updated, version: target.version,

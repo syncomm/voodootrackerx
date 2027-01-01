@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var blankDocument: BlankTrackerDocument? {
         didSet {
             editableDocumentRevision &+= 1
-            metadataTextView?.pendingFieldEntry = nil
+            metadataTextView?.cancelFieldEntry()
         }
     }
     private var loadedMetadata: ParsedModuleMetadata?
@@ -156,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var currentPatternIndex = 0
     private var loadedModuleSelection = TrackerEditorSelection.default
     private var cursor = PatternCursor(row: 0, channel: 0, field: .note)
+    private let trackerEditStep: Int
     private var visibleGridRangesByRow = [Int: NSRange]()
     private var currentViewportState: PatternViewportState?
     private var currentViewportLayout: PatternViewportTextLayout?
@@ -233,9 +234,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     init(playbackEngine: PlaybackEngine, playbackTimingRecorder: PlaybackTimingTraceRecorder,
-         auditionSink: EditorNoteAuditionPreviewSink) {
+         auditionSink: EditorNoteAuditionPreviewSink, trackerEditStep: Int = TrackerEditStep.defaultStep) {
         self.playbackEngine = playbackEngine
         self.playbackTimingRecorder = playbackTimingRecorder
+        self.trackerEditStep = trackerEditStep
         noteAuditionPreviewer = EditorNoteAuditionPreviewer(sink: auditionSink)
         super.init()
         (auditionSink as? EditorNoteAuditionAudioSink)?.setPreviewInvalidationHandler { [weak self] in
@@ -300,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 #endif
 
     func applicationDidResignActive(_ notification: Notification) {
-        metadataTextView?.pendingFieldEntry = nil
+        metadataTextView?.cancelFieldEntry()
         cancelNoteAuditionForDocumentTransition()
     }
 
@@ -309,12 +311,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
               window === mainWindow
                 || window.windowController is InstrumentEditorWindowController
                 || window.windowController is SampleEditorWindowController else { return }
-        if window === mainWindow { metadataTextView?.pendingFieldEntry = nil }
+        if window === mainWindow { metadataTextView?.cancelFieldEntry() }
         cancelNoteAuditionForDocumentTransition()
     }
 
     @objc private func trackerWindowWillBeginSheet(_ notification: Notification) {
-        metadataTextView?.pendingFieldEntry = nil
+        metadataTextView?.cancelFieldEntry()
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -504,7 +506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func beginDocumentReplacement(_ action: DocumentReplacementAction) {
-        metadataTextView?.pendingFieldEntry = nil
+        metadataTextView?.cancelFieldEntry()
         cancelTimingEdit()
         guard case let .confirmationRequired(request) = documentReplacementCoordinator.begin(action) else {
             return
@@ -556,13 +558,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc private func undoDocumentEdit(_ sender: Any?) {
-        metadataTextView?.pendingFieldEntry = nil
+        metadataTextView?.cancelFieldEntry()
         guard !hasConflictingDocumentPresentation else { return }
         editableDocumentEditCoordinator.undo()
     }
 
     @objc private func redoDocumentEdit(_ sender: Any?) {
-        metadataTextView?.pendingFieldEntry = nil
+        metadataTextView?.cancelFieldEntry()
         guard !hasConflictingDocumentPresentation else { return }
         editableDocumentEditCoordinator.redo()
     }
@@ -2902,7 +2904,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func handlePatternNavigation(_ command: PatternNavigationCommand) {
-        metadataTextView?.pendingFieldEntry = nil
+        metadataTextView?.cancelFieldEntry()
         guard let metadata = displayedMetadata,
               let pattern = metadata.xmPattern(index: currentPatternIndex) else {
             return
@@ -2944,7 +2946,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard let target else {
             return route.shouldConsumeNonMutatingInput(previewOutcome: previewOutcome)
         }
-        if input == .clearField { metadataTextView?.pendingFieldEntry = nil }
+        if input == .clearField { metadataTextView?.cancelFieldEntry() }
         return applyPatternEdit(.key(input), at: target)
     }
 
@@ -2954,28 +2956,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
         if target.cursor.field == .effectType {
             guard let command = PatternEditEngine.effectCommand(from: character) else { return false }
-            return isRepeat || applyPatternEdit(.fieldByte(command), at: target)
+            if isRepeat { return true }
+            guard applyPatternEdit(.fieldByte(command), at: target) else { return false }
+            // A changed command installs a new revision before advancing to the parameter.
+            if let nextTarget = currentEditableTrackerEditTarget(),
+               nextTarget.version.identity == target.version.identity,
+               nextTarget.patternIndex == target.patternIndex,
+               nextTarget.liveLoopEpoch == target.liveLoopEpoch,
+               nextTarget.octave == target.octave,
+               nextTarget.cursor == PatternCursor(row: target.cursor.row, channel: target.cursor.channel, field: .effectParam) {
+                textView.effectCompletionTarget = nextTarget
+            }
+            return true
         }
 
         guard let nibble = PatternEditEngine.hexNibble(from: character) else { return false }
         if isRepeat { return true }
         guard let pending = textView.pendingFieldEntry else {
+            if textView.effectCompletionTarget != target { textView.effectCompletionTarget = nil }
             textView.pendingFieldEntry = PendingTrackerFieldEntry(target: target, highNibble: nibble)
             return true
         }
-        textView.pendingFieldEntry = nil
+        let completesEffectEntry = textView.effectCompletionTarget == target
+        textView.cancelFieldEntry()
         guard pending.target == target else { return false }
-        return applyPatternEdit(.fieldByte((pending.highNibble << 4) | nibble), at: target)
+        return applyPatternEdit(.fieldByte((pending.highNibble << 4) | nibble, completesEffectEntry: completesEffectEntry), at: target)
     }
 
     private func discardStaleTrackerFieldEntry() {
-        if let pending = metadataTextView?.pendingFieldEntry, pending.target != currentEditableTrackerEditTarget() {
-            metadataTextView?.pendingFieldEntry = nil
+        if let textView = metadataTextView,
+           let entryTarget = textView.pendingFieldEntry?.target ?? textView.effectCompletionTarget,
+           entryTarget != currentEditableTrackerEditTarget() {
+            textView.cancelFieldEntry()
         }
     }
 
     private func applyPatternEdit(_ edit: EditableTrackerCellEdit, at target: EditableTrackerEditTarget) -> Bool {
-        switch editableDocumentEditCoordinator.applyEdit(edit, at: target) {
+        switch editableDocumentEditCoordinator.applyEdit(edit, at: target, editStep: trackerEditStep) {
         case .committed:
             return true
         case let .unchanged(nextCursor):

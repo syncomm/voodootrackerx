@@ -282,7 +282,18 @@ Navigation Mode
 Edit Mode
 - Supported note entry, explicit key-off and field clearing use the canonical
   editable-document edit authority.
-- Direct hexadecimal field mutation remains deferred.
+- Direct entry for instrument numbers, volume bytes, effect commands and
+  effect parameters is available on `main` in stopped editable patterns and
+  the installed editable Loop pattern. The published `v0.5.0-alpha.1` DMG
+  predates direct field entry.
+- An effect command commits immediately and retains the existing parameter.
+  Two-digit fields display a draft until the second digit completes the byte.
+  Completing an uninterrupted effect command and parameter advances by the
+  edit step to the effect command field in the same channel. A parameter-only
+  edit advances with parameter focus. Both clamp at the last row. A valid
+  unchanged entry still moves the cursor. Each changed command and parameter
+  has its own Undo action. Escape cancels a draft or incomplete sequence and
+  preserves the committed command.
 
 Tracker musical text input admits keys without Command, Control, Option or
 Function modifiers. Modified shortcuts retain AppKit menu and responder routing.

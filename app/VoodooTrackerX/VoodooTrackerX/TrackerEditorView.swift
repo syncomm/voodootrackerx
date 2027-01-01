@@ -592,6 +592,7 @@ final class PatternTextView: NSTextView {
             if oldValue != pendingFieldEntry { needsDisplay = true }
         }
     }
+    var effectCompletionTarget: EditableTrackerEditTarget?
     var notePreviewTokenProvider: (() -> EditorNoteAuditionPreviewToken?)?
     var noteKeyReleaseHandler: ((EditorNoteAuditionPreviewToken) -> Bool)?
     var transportShortcutHandler: (() -> Bool)?
@@ -618,6 +619,11 @@ final class PatternTextView: NSTextView {
         didSet {
             needsDisplay = true
         }
+    }
+
+    func cancelFieldEntry() {
+        pendingFieldEntry = nil
+        effectCompletionTarget = nil
     }
 
     override func keyDown(with event: NSEvent) {
@@ -655,25 +661,25 @@ final class PatternTextView: NSTextView {
                transportShortcutHandler?() == true {
                 return
             }
-            super.keyDown(with: event)
+            forwardUnconsumedKeyDown(event)
         case 51, 117:
             // Preserve physical Delete (including Fn-Delete); modified shortcuts belong to AppKit.
             guard event.modifierFlags.intersection(Self.protectedEditModifiers).isEmpty else {
-                super.keyDown(with: event)
+                forwardUnconsumedKeyDown(event)
                 return
             }
             let input: PatternEditInput = event.isARepeat ? .repeatedClearField : .clearField
             if editInputHandler?(input) == true {
                 return
             }
-            super.keyDown(with: event)
+            forwardUnconsumedKeyDown(event)
         default:
             guard event.modifierFlags.intersection(Self.protectedEditModifiers.union(.function)).isEmpty else {
-                super.keyDown(with: event)
+                forwardUnconsumedKeyDown(event)
                 return
             }
-            if event.keyCode == 53, pendingFieldEntry != nil {
-                pendingFieldEntry = nil
+            if event.keyCode == 53, pendingFieldEntry != nil || effectCompletionTarget != nil {
+                cancelFieldEntry()
                 return
             }
             if let characters = event.charactersIgnoringModifiers, let character = characters.first {
@@ -703,13 +709,24 @@ final class PatternTextView: NSTextView {
                     return
                 }
             }
-            super.keyDown(with: event)
+            forwardUnconsumedKeyDown(event)
         }
+    }
+
+    private func forwardUnconsumedKeyDown(_ event: NSEvent) {
+        // Interrupt the command sequence without changing the existing nibble draft or key routing.
+        if !event.isARepeat { effectCompletionTarget = nil }
+        super.keyDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        effectCompletionTarget = nil
+        super.mouseDown(with: event)
     }
 
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
-        pendingFieldEntry = nil
+        cancelFieldEntry()
         return true
     }
 

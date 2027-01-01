@@ -444,12 +444,17 @@ final class AppDocumentEditTests: XCTestCase {
         XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 0, channel: 0, field: .effectParam))
         try app.windowKey(3, "f", repeatKey: true)
         XCTAssertNil(app.text.pendingFieldEntry)
+        // Revisit the parameter to exercise standalone field entry in this round-trip.
+        try app.key(123)
+        try app.key(124)
         try app.windowKey(29, "0")
         try app.windowKey(22, "6")
         try record("Enter Effect Parameter")
         try app.key(123)
         try app.windowKey(5, "G", modifiers: .shift)
         try record("Enter Effect Command")
+        try app.key(123)
+        try app.key(124)
         try app.windowKey(21, "4")
         try app.windowKey(29, "0")
         try record("Enter Effect Parameter")
@@ -460,6 +465,8 @@ final class AppDocumentEditTests: XCTestCase {
         try app.windowKey(20, "3")
         try app.windowKey(3, "f")
         try record("Enter Effect Parameter")
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 3, channel: 0, field: .effectType))
+        try app.key(124)
         try app.windowKey(20, "3")
         try app.windowKey(3, "f")
         try record("Enter Effect Parameter")
@@ -492,6 +499,208 @@ final class AppDocumentEditTests: XCTestCase {
             XCTAssertEqual(try app.document(), snapshot)
         }
         XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.redoDocumentEdit))
+    }
+
+    func testCompleteEffectEntryReturnsToCommandFocusWithSeparateUndoRedo() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        var fixture = BlankTrackerDocument.makeDefault()
+        fixture.pattern = BlankTrackerDocument.makeEmptyPattern(index: 0, rowCount: 8, channels: 2)
+        fixture.pattern.rows[0][1] = .init(note: 0, instrument: 0, volumeColumn: 0, effectType: 0, effectParam: 0x1A)
+        app.delegate.installEditableCopyForTesting(fixture)
+        app.controls.editModeButton.performClick(nil)
+        try app.focusTracker()
+        try app.windowKey(48, "\t")
+        for _ in 0..<3 { try app.key(124) }
+        let revision = app.delegate.contentRevisionForTesting
+
+        let digits: [(UInt16, String, UInt8)] = [(22, "6", 6), (23, "5", 5), (21, "4", 4)]
+        for (row, (key, digit, parameter)) in digits.enumerated() {
+            try app.windowKey(3, "F", modifiers: .shift)
+            XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: row, channel: 1, field: .effectParam))
+            XCTAssertEqual(try app.document().pattern.rows[row][1].effectParam, row == 0 ? 0x1A : 0)
+            try app.checkHistory(undo: "Enter Effect Command")
+            try app.windowKey(29, "0")
+            XCTAssertEqual(app.text.pendingFieldEntry?.text, "0_")
+            try app.windowKey(key, digit)
+            XCTAssertEqual(try app.document().pattern.rows[row][1], .init(
+                note: 0, instrument: 0, volumeColumn: 0, effectType: 0x0F, effectParam: parameter
+            ))
+            XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: row + 1, channel: 1, field: .effectType))
+            try app.checkHistory(undo: "Enter Effect Parameter")
+        }
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 6)
+        let rendered = app.text.string as NSString
+        let effectLocations = ["F06", "F05", "F04"].map { rendered.range(of: $0).location }
+        XCTAssertFalse(effectLocations.contains(NSNotFound))
+        XCTAssertEqual(effectLocations, effectLocations.sorted())
+        XCTAssertEqual(app.text.activeFieldRange?.length, 1)
+        XCTAssertTrue(try app.document().pattern.rows.allSatisfy { $0[0] == .empty })
+
+        let complete = try app.document()
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(try app.document().pattern.rows[2][1].effectType, 0x0F)
+        XCTAssertEqual(try app.document().pattern.rows[2][1].effectParam, 0)
+        try app.checkHistory(undo: "Enter Effect Command", redo: "Enter Effect Parameter")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(try app.document().pattern.rows[2][1], .empty)
+        try app.checkHistory(redo: "Enter Effect Command")
+        try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+        XCTAssertEqual(try app.document().pattern.rows[2][1].effectType, 0x0F)
+        XCTAssertEqual(try app.document().pattern.rows[2][1].effectParam, 0)
+        try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+        XCTAssertEqual(try app.document(), complete)
+
+        try app.key(126)
+        try app.key(126)
+        try app.key(124)
+        try app.windowKey(29, "0")
+        try app.windowKey(26, "7")
+        XCTAssertEqual(try app.document().pattern.rows[1][1].effectType, 0x0F)
+        XCTAssertEqual(try app.document().pattern.rows[1][1].effectParam, 7)
+        XCTAssertTrue(app.text.string.contains("F07"))
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 2, channel: 1, field: .effectParam))
+        let parameterRange = try XCTUnwrap(app.text.activeFieldRange)
+        XCTAssertEqual((app.text.string as NSString).substring(with: parameterRange), "04")
+        try app.checkHistory(undo: "Enter Effect Parameter")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(try app.document(), complete)
+    }
+
+    func testEffectCompletionUsesNonUnitEditStepAndClampsAtLastRow() throws {
+        let application = NSApplication.shared
+        let previousMenu = application.mainMenu
+        let output = RuntimeCMixerAudioEngine(sampleRate: 48_000, channelCount: 1, startsOutputHostOnDemand: false)
+        let delegate = AppDelegate(playbackEngine: PlaybackEngine(audioEngine: output, startsRealtimeTimer: false),
+            playbackTimingRecorder: PlaybackTimingTraceRecorder(isEnabled: false), auditionSink: AppEditAuditionSink(),
+            trackerEditStep: 3)
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        defer {
+            delegate.trackerWindowForTesting?.close()
+            application.mainMenu = previousMenu
+        }
+        var fixture = BlankTrackerDocument.makeDefault()
+        fixture.pattern = BlankTrackerDocument.makeEmptyPattern(index: 0, rowCount: 5, channels: 1)
+        delegate.installEditableCopyForTesting(fixture)
+        let controller = try XCTUnwrap(delegate.trackerWindowForTesting)
+        let window = try XCTUnwrap(controller.window)
+        controller.controlPanelView.editModeButton.performClick(nil)
+        XCTAssertTrue(window.makeFirstResponder(controller.trackerEditorView.metadataTextView))
+        func key(_ code: UInt16, _ character: String = "") throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: code))
+            window.sendEvent(event)
+        }
+
+        for _ in 0..<3 { try key(124) }
+        let entries: [(UInt16, String, Int)] = [(22, "6", 3), (23, "5", 4), (21, "4", 4)]
+        for (keyCode, digit, expectedRow) in entries {
+            try key(3, "f")
+            try key(29, "0")
+            try key(keyCode, digit)
+            XCTAssertEqual(delegate.trackerCursorForTesting, .init(row: expectedRow, channel: 0, field: .effectType))
+        }
+        let rows = try XCTUnwrap(delegate.editableDocumentForTesting).pattern.rows.map { $0[0] }
+        XCTAssertEqual(rows.map(\.effectType), [0x0F, 0, 0, 0x0F, 0x0F])
+        XCTAssertEqual(rows.map(\.effectParam), [6, 0, 0, 5, 4])
+    }
+
+    func testUnchangedEffectCompletionAndRepeatsPreserveRedo() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        var fixture = BlankTrackerDocument.makeDefault()
+        fixture.pattern.rows[0][0] = .init(note: 0, instrument: 0, volumeColumn: 0, effectType: 0x0F, effectParam: 6)
+        app.delegate.installEditableCopyForTesting(fixture)
+        app.controls.editModeButton.performClick(nil)
+        try app.focusTracker()
+        try app.windowKey(6, "z")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        let before = try app.document()
+        let revision = app.delegate.contentRevisionForTesting
+
+        try app.key(115)
+        for _ in 0..<3 { try app.key(124) }
+        try app.windowKey(3, "f", repeatKey: true)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 0, channel: 0, field: .effectType))
+        try app.windowKey(3, "f")
+        try app.windowKey(3, "f", repeatKey: true)
+        XCTAssertNil(app.text.pendingFieldEntry)
+        try app.windowKey(29, "0")
+        try app.windowKey(29, "0", repeatKey: true)
+        XCTAssertEqual(app.text.pendingFieldEntry?.text, "0_")
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 0, channel: 0, field: .effectParam))
+
+        let window = try XCTUnwrap(app.window.window)
+        let size = window.contentLayoutRect.size
+        window.setContentSize(NSSize(width: size.width + 30, height: size.height + 30))
+        window.displayIfNeeded()
+        XCTAssertEqual(app.text.pendingFieldEntry?.text, "0_")
+        try app.windowKey(22, "6")
+        try app.windowKey(22, "6", repeatKey: true)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .effectType))
+        XCTAssertNil(app.text.pendingFieldEntry)
+        XCTAssertEqual(try app.document(), before)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+        try app.checkHistory(redo: "Enter Note")
+        try app.send(ApplicationMenuBuilder.Actions.redoDocumentEdit)
+        XCTAssertEqual(try app.document().pattern.rows[0][0].note, 49)
+    }
+
+    func testInterruptedEffectEntryAdvancesWithParameterFocus() throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        app.controls.editModeButton.performClick(nil)
+        try app.focusTracker()
+        for _ in 0..<3 { try app.key(124) }
+        let window = try XCTUnwrap(app.window.window)
+        let interruptions: [() throws -> Void] = [
+            { try app.windowKey(53, "\u{1B}") },
+            {
+                try app.windowKey(18, "1")
+                try app.windowKey(53, "\u{1B}")
+            },
+            {
+                try app.key(125)
+                try app.key(126)
+            },
+            {
+                XCTAssertTrue(window.makeFirstResponder(nil))
+                try app.focusTracker()
+            },
+            {
+                app.controls.editModeButton.performClick(nil)
+                app.controls.editModeButton.performClick(nil)
+                try app.focusTracker()
+            },
+            { try app.windowKey(14, "e", modifiers: .option) },
+        ]
+        for interrupt in interruptions {
+            try app.windowKey(3, "f")
+            let revision = app.delegate.contentRevisionForTesting
+            let committed = try app.document()
+            XCTAssertEqual(committed.pattern.rows[0][0].effectType, 0x0F)
+            try interrupt()
+            XCTAssertNil(app.text.pendingFieldEntry)
+            XCTAssertEqual(try app.document(), committed)
+            XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+            try app.windowKey(29, "0")
+            try app.windowKey(22, "6")
+            XCTAssertEqual(try app.document().pattern.rows[0][0].effectParam, 6)
+            XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .effectParam))
+            try app.key(115)
+            try app.key(123)
+        }
+
+        try app.windowKey(3, "f")
+        try app.windowKey(18, "1")
+        try app.windowKey(5, "g")
+        XCTAssertEqual(app.text.pendingFieldEntry?.text, "1_")
+        XCTAssertEqual(try app.document().pattern.rows[0][0].effectParam, 6)
+        try app.windowKey(19, "2")
+        XCTAssertEqual(try app.document().pattern.rows[0][0].effectParam, 0x12)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .effectParam))
     }
 
     func testTrackerFieldDraftCancellationAndNoOpsPreserveRedo() async throws {
@@ -664,6 +873,78 @@ final class AppDocumentEditTests: XCTestCase {
         XCTAssertNil(app.text.pendingFieldEntry)
         XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 1)
         try app.checkHistory(undo: "Enter Instrument Number")
+    }
+
+    func testCompleteEffectEntryRefreshesInstalledLoopAndExpiresOnFollow() async throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        var pattern = BlankTrackerDocument.makeEmptyPattern(index: 0, rowCount: 8, channels: 1)
+        pattern.rows[0][0] = .init(note: 49, instrument: 1, volumeColumn: 0, effectType: 0x0F, effectParam: 3)
+        let sample = makePlaybackSample(pcm: Array(repeating: 0.25, count: 8), baseSampleRate: 8363,
+                                        loopStart: 0, loopLength: 8, loopType: 1)
+        let fixture = BlankTrackerDocument(title: "VTX live effect entry", songLength: 1, currentPosition: 0,
+            restartPosition: 0, currentPatternIndex: 0, tempo: 125, speed: 3, orderTable: [0], selection: .default,
+            instrumentPalette: [1: PlaybackInstrument(index: 1, samples: [sample], noteSampleMap: makeNoteSampleMap())],
+            patterns: [pattern])
+        app.delegate.installEditableCopyForTesting(fixture)
+        app.controls.editModeButton.performClick(nil)
+        try app.send(ApplicationMenuBuilder.Actions.playCurrentPattern)
+        try app.focusTracker()
+        let epoch = app.engine.timingTransportEpoch
+        let revision = app.delegate.contentRevisionForTesting
+        let oldPCM = Array(app.output.renderForTesting(frameCount: 512).suffix(128))
+        XCTAssertTrue(oldPCM.allSatisfy { $0 > 0 })
+
+        for _ in 0..<3 { try app.key(124) }
+        try app.windowKey(3, "f")
+        try app.windowKey(19, "2")
+        let followed = 3 * 960 + 256
+        app.renderThrough(followed, from: 512)
+        app.engine.advanceOneTick()
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .effectParam))
+        XCTAssertNil(app.text.pendingFieldEntry)
+        try app.key(115)
+        try app.windowKey(29, "0")
+        try app.windowKey(20, "3")
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .effectParam))
+        XCTAssertEqual(try app.document(), fixture)
+        XCTAssertFalse(app.engine.hasPendingEditablePatternLoopRefreshForTesting)
+
+        try app.key(115)
+        try app.key(123)
+        try app.windowKey(8, "c")
+        try app.windowKey(19, "2")
+        try app.windowKey(29, "0")
+        pattern.rows[0][0] = .init(note: 49, instrument: 1, volumeColumn: 0, effectType: 0x0C, effectParam: 0x20)
+        XCTAssertEqual(try app.document().pattern, pattern)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 1, channel: 0, field: .effectType))
+        XCTAssertTrue(app.text.string.contains("C20"))
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision + 2)
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+
+        try await app.waitUntil {
+            if case .published(2, _) = app.engine.userLoopRefreshStatusForTesting { return true }
+            return false
+        }
+        guard case let .published(2, frame) = app.engine.userLoopRefreshStatusForTesting else {
+            return XCTFail("The completed effect did not publish")
+        }
+        XCTAssertEqual(frame, 8 * 3 * 960)
+        XCTAssertEqual(app.engine.song?.pattern(for: 0)?.rows[0].cells[0].effectType, 0x0F)
+        app.renderThrough(Int(frame), from: followed)
+        let editedPCM = app.output.renderForTesting(frameCount: 512)
+        XCTAssertEqual(Array(editedPCM.suffix(128)), oldPCM.map { $0 * 0.5 })
+        XCTAssertEqual(app.output.runtimeUserLoopPosition()?.nativeFrame, frame + 512)
+        XCTAssertNil(app.output.consumeRuntimeUserLoopFailure())
+        app.engine.advanceOneTick()
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, .init(row: 0, channel: 0, field: .effectType))
+        XCTAssertEqual(app.engine.timingTransportEpoch, epoch)
+        XCTAssertEqual(app.engine.song?.pattern(for: 0)?.rows[0].cells[0].effectParam, 0x20)
+        app.controls.stopButton.performClick(nil)
+        try app.checkHistory(undo: "Enter Effect Parameter")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(try app.document().pattern.rows[0][0].effectParam, 3)
+        try app.checkHistory(undo: "Enter Effect Command")
     }
 
     func testStoppedTimingFieldsCommitOnlyDeliberateValidEdits() throws {

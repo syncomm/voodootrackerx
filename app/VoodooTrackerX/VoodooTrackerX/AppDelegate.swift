@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSTextFieldDelegate {
     private static var retainedDelegate: AppDelegate?
+    // The initial viewport uses the same TextKit row height as the grid it will lay out.
+    private static let patternGridRowHeight = NSLayoutManager().defaultLineHeight(for: TrackerThemeFonts.trackerBody)
     private var windowController: TrackerWindowController?
     private var songOrderEditorWindowController: SongOrderEditorWindowController?
     private let instrumentEditorWindowPresenter = InstrumentEditorWindowPresenter()
@@ -251,12 +253,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if windowController == nil {
             let controller = TrackerWindowController(theme: theme)
             wireTrackerWindowController(controller)
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(gridClipViewBoundsDidChange(_:)),
-                name: NSView.boundsDidChangeNotification,
-                object: controller.trackerEditorView.gridScrollView.contentView
-            )
+            let clipView = controller.trackerEditorView.gridScrollView.contentView
+            for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(gridClipViewGeometryDidChange(_:)),
+                    name: name,
+                    object: clipView
+                )
+            }
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(editorWindowDidResignKey(_:)),
@@ -270,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 object: controller.window
             )
             windowController = controller
-            lastGridViewportSize = controller.trackerEditorView.gridScrollView.contentView.bounds.size
+            lastGridViewportSize = clipView.bounds.size
             resetToBlankTrackerDocument()
         }
         windowController?.showWindowAndActivate()
@@ -2878,7 +2883,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.lineBreakMode = .byClipping
         let baseAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+            .font: TrackerThemeFonts.trackerBody,
             .ligature: 0,
             .paragraphStyle: paragraphStyle,
             .foregroundColor: theme.text
@@ -3250,23 +3255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func viewportMetrics() -> PatternViewportMetrics {
         PatternViewportMetrics(
-            rowHeight: max(1, measuredPatternRowHeight()),
+            rowHeight: Self.patternGridRowHeight,
             viewportHeight: gridScrollView?.contentView.bounds.height ?? 0
         )
-    }
-
-    private func measuredPatternRowHeight() -> CGFloat {
-        guard let firstRange = visibleGridRangesByRow.keys.sorted().first.flatMap({ visibleGridRangesByRow[$0] }),
-              let textView = metadataTextView,
-              let layoutManager = textView.layoutManager else {
-            return 17
-        }
-        let glyphRange = layoutManager.glyphRange(forCharacterRange: firstRange, actualCharacterRange: nil)
-        guard glyphRange.length > 0 else {
-            return 17
-        }
-        let lineRect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphRange.location, effectiveRange: nil, withoutAdditionalLayout: true)
-        return max(1, lineRect.height)
     }
 
     private func syncTrackerViewport() {
@@ -3374,7 +3365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc
-    private func gridClipViewBoundsDidChange(_ notification: Notification) {
+    private func gridClipViewGeometryDidChange(_ notification: Notification) {
         guard !isSyncingScroll,
               let clipView = notification.object as? NSClipView,
               clipView === gridScrollView?.contentView else {
@@ -3440,7 +3431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         trackerDividerUnderlayView?.gutterWidth = visibleDividerX
         trackerDividerUnderlayView?.dividerX = gutterBoundaryX
         trackerChromeOverlayView.beatInterval = PatternGridPreferences.beatAccentInterval
-        trackerChromeOverlayView.rowEntries = layout.slotRows.enumerated().compactMap { slotIndex, rowIndex in
+        trackerChromeOverlayView.bodyRowEntries = layout.slotRows.enumerated().compactMap { slotIndex, rowIndex in
             let characterRange = layout.slotFullRanges[slotIndex]
             let glyphRange = layoutManager.glyphRange(forCharacterRange: characterRange, actualCharacterRange: nil)
             guard glyphRange.length > 0 else { return nil }
@@ -3452,8 +3443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             )
             lineRect.origin.x += textView.textContainerOrigin.x
             lineRect.origin.y += textView.textContainerOrigin.y
-            let overlayRect = trackerChromeOverlayView.convert(lineRect, from: textView)
-            return TrackerChromeOverlayView.RowEntry(rowIndex: rowIndex, rect: overlayRect)
+            return TrackerChromeOverlayView.RowEntry(rowIndex: rowIndex, rect: lineRect)
         }
         trackerChromeOverlayView.isHidden = false
         trackerChromeOverlayView.needsDisplay = true

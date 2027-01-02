@@ -19,6 +19,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var editableContentRevision: UInt64 = 0
     private var preparedEditablePlaybackIdentity: UUID?
     private var preparedEditablePlaybackRevision: UInt64?
+    private enum TrackerStartCommand: Int {
+        case play, space, cursor, selectedOrder, song, currentPattern
+    }
+
+    private struct TrackerPlaybackOrigin {
+        let context: PlaybackStartContext
+        let isolated: Bool
+    }
+
+    private struct TrackerPlayIntent {
+        let id = UUID()
+        let command: TrackerStartCommand
+        let origin: TrackerPlaybackOrigin
+        let snapshotContext: PlaybackStartContext
+        let identity: UUID
+        let contentRevision: UInt64?
+        let loopEnabled: Bool
+    }
+
+    private enum SpaceReplay {
+        case firstStart
+        case captured(TrackerPlaybackOrigin)
+        case unavailable(String, help: String)
+    }
+
+    private var spaceReplay: SpaceReplay = .firstStart
+    private var trackerPlayIntent: TrackerPlayIntent?
+    private var pendingTrackerPosition: PlaybackPosition?
+    private var admittedTrackerPlay: (intent: TrackerPlayIntent, epoch: UInt64)?
+    private var trackerStop: (wasActive: Bool, capture: PlaybackPosition?)?
     private var timingEdit: (field: NSControl, version: EditableDocumentEditVersion)?
     private let songDuration = SongDurationDisplayModel()
     private var blankDocument: BlankTrackerDocument? {
@@ -375,15 +405,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 isSampleEditorActionContext: sampleEditorWindowPresenter.isActionContextActive
             )
         case ApplicationMenuBuilder.Actions.play:
-            return displayedMetadata != nil && !playbackEngine.state.isPlaying && !playbackEngine.isPreparingPlayback
+            return displayedMetadata != nil && canStartTrackerPlayback
+        case #selector(explicitStartPressed(_:)):
+            return displayedMetadata?.type == "XM" && canStartTrackerPlayback
         case ApplicationMenuBuilder.Actions.playCurrentPattern:
             return TrackerTransportCommandAvailability.canPlayCurrentPattern(
                 metadata: displayedMetadata,
                 currentPatternIndex: currentPatternIndex,
-                isPlaybackActive: playbackEngine.state.isPlaying || playbackEngine.isPreparingPlayback
+                isPlaybackActive: !canStartTrackerPlayback
             )
         case ApplicationMenuBuilder.Actions.stop:
-            return playbackEngine.state.isPlaying || playbackEngine.isPreparingPlayback
+            return !isStoppingTrackerPlayback && (playbackEngine.state.mode != .stopped || isTrackerPlaybackPreparing)
         case ApplicationMenuBuilder.Actions.toggleLoop:
             menuItem.state = isLoopPlaybackEnabled ? .on : .off
             return true
@@ -425,8 +457,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         controller.trackerEditorView.metadataTextView.noteKeyReleaseHandler = { [weak self] token in
             self?.handlePatternNoteKeyRelease(token) ?? false
         }
-        controller.trackerEditorView.metadataTextView.transportShortcutHandler = { [weak self] in
-            self?.handleSpacebarTransportShortcut() ?? false
+        controller.trackerEditorView.metadataTextView.transportShortcutHandler = { [weak self] isRepeat in
+            self?.handleSpacebarTransportShortcut(isRepeat: isRepeat) ?? false
         }
         controller.trackerEditorView.metadataTextView.wheelNavigationHandler = { [weak self] deltaY in
             self?.handlePatternWheel(deltaY: deltaY)
@@ -436,6 +468,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         controller.controlPanelView.playButton.action = #selector(playPressed(_:))
         controller.controlPanelView.stopButton.target = self
         controller.controlPanelView.stopButton.action = #selector(stopPressed(_:))
+        let starts = controller.controlPanelView.transportStartsMenu
+        for (title, command) in [("Play from Cursor", TrackerStartCommand.cursor),
+                                 ("Restart Selected Order", .selectedOrder), ("Restart Song", .song)] {
+            let item = NSMenuItem(title: title, action: #selector(explicitStartPressed(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = command.rawValue
+            starts.addItem(item)
+        }
+        let patternStart = NSMenuItem(title: "Play Current Pattern at 00",
+                                     action: #selector(playCurrentPatternPressed(_:)), keyEquivalent: "")
+        patternStart.target = self
+        starts.addItem(patternStart)
         controller.controlPanelView.loopButton.target = self
         controller.controlPanelView.loopButton.action = #selector(loopToggled(_:))
         controller.controlPanelView.editModeButton.target = self
@@ -452,22 +496,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         controller.controlPanelView.tempoField.delegate = self
 
         playbackEngine.positionDidChange = { [weak self] position in
-            self?.applyPlaybackPosition(position)
+            guard let self else { return }
+            if self.trackerPlayIntent != nil, !self.playbackEngine.state.isPlaying {
+                self.pendingTrackerPosition = position
+            } else {
+                self.applyPlaybackPosition(position)
+            }
         }
         playbackEngine.playbackTimingDidChange = { [weak self] in
             self?.syncTimingControls()
         }
         playbackEngine.playbackDidStop = { [weak self] in
-            guard let position = self?.playbackEngine.currentPosition else {
-                self?.syncControlPanelView()
-                return
-            }
-            self?.applyStoppedPlaybackPosition(position)
+            self?.reconcileTrackerPlaybackStop()
         }
         playbackEngine.playbackDidFail = { [weak self] fault in
+            self?.invalidateReplayAfterPlaybackFailure()
             self?.presentRuntimeMixerAdmissionFailure(fault)
         }
         playbackEngine.playbackHostDidFail = { [weak self] _ in
+            self?.invalidateReplayAfterPlaybackFailure()
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "Playback Stopped"
@@ -475,6 +522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             self?.presentTopLevelDocumentAlert(alert)
         }
         playbackEngine.userLoopPlaybackDidFail = { [weak self] fault in
+            self?.invalidateReplayAfterPlaybackFailure()
             self?.presentUserLoopPlaybackFailure(fault)
         }
         playbackEngine.runtimeAdapterPlanDidUpdate = { [weak self] in
@@ -916,6 +964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func applyUntitledEditableCopy(_ document: BlankTrackerDocument) {
         cancelTimingEdit()
+        resetTrackerPlaybackSession()
         editableDocumentIdentity = UUID()
         loadedModuleIdentity = nil
         blankDocument = document
@@ -1623,6 +1672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
 
         cursor = PatternCursor(row: 0, channel: 0, field: .note)
+        cancelPendingTrackerPlayback()
         renderCurrentPattern(metadata: metadata)
         syncControlPanelView()
     }
@@ -1689,7 +1739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private var isStoppedForDocumentEdits: Bool {
-        playbackEngine.state.mode == .stopped && !playbackEngine.isPreparingPlayback
+        playbackEngine.state.mode == .stopped && !isTrackerPlaybackPreparing && !isStoppingTrackerPlayback
     }
 
     private var canEditStoppedArrangement: Bool {
@@ -1758,6 +1808,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func applyEditableDocumentSnapshot(
         _ document: BlankTrackerDocument, application: EditableDocumentEditApplication
     ) {
+        if case .captured = spaceReplay, let before = blankDocument {
+            let samePatternGeometry = before.patterns.count == document.patterns.count &&
+                zip(before.patterns, document.patterns).allSatisfy { old, new in
+                    old.index == new.index && old.rowCount == new.rowCount && old.channels == new.channels
+                }
+            if case .clearSong = application {
+                discardReplayAfterArrangementEdit()
+            } else if before.orderTable != document.orderTable || before.songLength != document.songLength || !samePatternGeometry {
+                discardReplayAfterArrangementEdit()
+            }
+        }
         let selectionChanged = blankDocument?.selection != document.selection
         blankDocument = document
         editableContentRevision &+= 1
@@ -1792,6 +1853,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     ) {
         switch application {
         case .userSelection:
+            cancelPendingTrackerPlayback()
             cursor = PatternCursor(row: 0, channel: 0, field: .note)
         case let .playbackStopped(rowIndex):
             cursor.row = rowIndex
@@ -1977,6 +2039,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             let stateUpdateStart = timingSession?.beginPhase()
             cancelTimingEdit()
             cancelNoteAuditionForDocumentTransition()
+            resetTrackerPlaybackSession()
             editableDocumentIdentity = nil
             loadedModuleIdentity = UUID()
             blankDocument = nil
@@ -2070,6 +2133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         discardHiddenSongOrderEditorController()
         cancelNoteAuditionForDocumentTransition()
         let document = BlankTrackerDocument.makeDefault()
+        resetTrackerPlaybackSession()
         editableDocumentIdentity = UUID()
         loadedModuleIdentity = nil
         blankDocument = document
@@ -2127,6 +2191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
             return
         }
+        if currentPatternIndex != selectedPatternIndex { cancelPendingTrackerPlayback() }
         currentPatternIndex = selectedPatternIndex
         cursor = PatternCursor(row: 0, channel: 0, field: .note)
         renderCurrentPattern(metadata: metadata)
@@ -2228,41 +2293,113 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         syncControlPanelView()
     }
 
-    @objc
-    private func playPressed(_ sender: Any?) {
-        let heartbeat = PlaybackMainThreadHeartbeatProbe.begin()
+    private var trackerPlaybackIdentity: UUID? { loadedModuleIdentity ?? editableDocumentIdentity }
+    private var isStoppingTrackerPlayback: Bool { trackerStop != nil }
+
+    private var isTrackerPlaybackPreparing: Bool {
+        trackerPlayIntent != nil || playbackEngine.isPreparingPlayback
+    }
+
+    private var canStartTrackerPlayback: Bool {
+        !playbackEngine.state.isPlaying && !isTrackerPlaybackPreparing && !isStoppingTrackerPlayback
+    }
+
+    @objc private func playPressed(_ sender: Any?) { startTrackerPlayback(.play) }
+
+    @objc private func playCurrentPatternPressed(_ sender: Any?) { startTrackerPlayback(.currentPattern) }
+
+    @objc private func explicitStartPressed(_ sender: NSMenuItem) {
+        guard let command = TrackerStartCommand(rawValue: sender.tag) else { return }
+        startTrackerPlayback(command)
+    }
+
+    private func startTrackerPlayback(_ command: TrackerStartCommand) {
+        guard canStartTrackerPlayback, let identity = trackerPlaybackIdentity else { return }
+        let heartbeat = command == .currentPattern ? nil : PlaybackMainThreadHeartbeatProbe.begin()
         let timingSession = beginPlayTimingSession()
         cancelTimingEdit()
-        guard prepareEditablePlaybackSnapshotForPlayIfNeeded(timingSession: timingSession) else {
-            syncControlPanelView()
+        let resolutionStart = timingSession?.beginPhase()
+        guard let origin = resolveTrackerPlaybackOrigin(command) else {
+            presentUnavailableTrackerStart(command)
             recordPlayHeartbeat(heartbeat, timingSession: timingSession)
             finishPlayTimingSession(timingSession, context: nil)
             return
         }
-        let context = measuredPlaybackStartContext(timingSession: timingSession)
-        cancelNoteAuditionForDocumentTransition()
-        requestPreparedPlayback(from: context, timingSession: timingSession, heartbeat: heartbeat)
+        let context = origin.context
+        timingSession?.recordPhase(
+            origin.isolated ? "app_play_current_pattern_context_resolution" : "app_play_start_context_resolution",
+            startedAt: resolutionStart, fields: PlaybackTimingTraceFields.playbackStartContext(context)
+        )
+        let intent = TrackerPlayIntent(command: command, origin: origin,
+            snapshotContext: origin.isolated ? currentPlaybackStartContext() ?? context : context, identity: identity,
+            contentRevision: loadedMetadata == nil ? editableContentRevision : nil, loopEnabled: isLoopPlaybackEnabled)
+        // Own the request before any engine callback can reenter the app. A cold
+        // synchronous Loop can run the main loop with isPreparingPlayback false.
+        trackerPlayIntent = intent
+        pendingTrackerPosition = nil
+        syncControlPanelView(reloadInstrumentControls: false)
+        prepareEditablePlaybackSnapshotForPlayIfNeeded(intent, timingSession: timingSession)
+        if trackerPlayIntent?.id == intent.id { cancelNoteAuditionForDocumentTransition() }
+        guard trackerPlayIsCurrent(intent) else {
+            finishTrackerPlay(intent, started: false)
+            recordPlayHeartbeat(heartbeat, timingSession: timingSession)
+            finishPlayTimingSession(timingSession, context: context)
+            syncControlPanelView()
+            return
+        }
+        if origin.isolated {
+            let enginePlayStart = timingSession?.beginPhase()
+            playbackEngine.playCurrentPatternLoop(from: context, timingSession: timingSession)
+            finishTrackerPlay(intent, started: playbackEngine.state.isPlaying)
+            timingSession?.recordPhase("app_delegate_play_current_pattern_to_playback_engine",
+                startedAt: enginePlayStart, fields: [.init("is_playing_after", playbackEngine.state.isPlaying)])
+            let controlPanelStart = timingSession?.beginPhase()
+            syncControlPanelView()
+            timingSession?.recordPhase("control_panel_sync_after_play_current_pattern", startedAt: controlPanelStart)
+            finishPlayTimingSession(timingSession, context: context)
+        } else {
+            requestPreparedPlayback(intent, timingSession: timingSession, heartbeat: heartbeat)
+        }
     }
 
-    private func requestPreparedPlayback(from context: PlaybackStartContext?, timingSession: PlaybackTimingTraceSession?,
+    private func trackerPlayIsCurrent(_ intent: TrackerPlayIntent) -> Bool {
+        guard trackerPlayIntent?.id == intent.id, trackerPlaybackIdentity == intent.identity,
+              isLoopPlaybackEnabled == intent.loopEnabled else { return false }
+        if let revision = intent.contentRevision {
+            guard revision == editableContentRevision, preparedEditablePlaybackRevision == revision,
+                  preparedEditablePlaybackIdentity == intent.identity else { return false }
+        }
+        switch intent.command {
+        case .play: return currentPlaybackStartContext() == intent.origin.context
+        case .currentPattern: return currentPatternLoopStartContext() == intent.origin.context
+        default:
+            return validatedTrackerOrigin(intent.origin.context, isolated: intent.origin.isolated,
+                                          checkingPlaybackSong: true) != nil
+        }
+    }
+
+    private func finishTrackerPlay(_ intent: TrackerPlayIntent, started: Bool) {
+        guard trackerPlayIntent?.id == intent.id else { return }
+        let position = pendingTrackerPosition
+        pendingTrackerPosition = nil
+        trackerPlayIntent = nil
+        if started {
+            admittedTrackerPlay = (intent, playbackEngine.timingTransportEpoch)
+            spaceReplay = .firstStart
+            if let position { applyPlaybackPosition(position) }
+        }
+    }
+
+    private func requestPreparedPlayback(_ intent: TrackerPlayIntent, timingSession: PlaybackTimingTraceSession?,
                                          heartbeat: PlaybackMainThreadHeartbeatProbe?) {
-        let identity = editableDocumentIdentity
-        let loadedIdentity = loadedModuleIdentity
-        let wasEditable = blankDocument != nil && loadedMetadata == nil
-        let requestedLoop = isLoopPlaybackEnabled
+        let context = intent.origin.context
         let requestStart = timingSession?.beginPhase()
-        playbackEngine.requestPlay(from: context, loopEnabled: isLoopPlaybackEnabled,
+        playbackEngine.requestPlay(from: context, loopEnabled: intent.loopEnabled,
             timingSession: timingSession, admissionIsCurrent: { [weak self] in
-                guard let self, self.currentPlaybackStartContext() == context,
-                      self.isLoopPlaybackEnabled == requestedLoop else { return false }
-                if wasEditable {
-                    return self.loadedMetadata == nil && self.editableDocumentIdentity == identity &&
-                        self.preparedEditablePlaybackIdentity == identity &&
-                        self.preparedEditablePlaybackRevision == self.editableContentRevision
-                }
-                return self.loadedModuleIdentity == loadedIdentity && self.loadedMetadata != nil
+                self?.trackerPlayIsCurrent(intent) == true
             }, completion: { [weak self] started in
                 guard let self else { return }
+                self.finishTrackerPlay(intent, started: started)
                 let epoch = self.playbackEngine.timingTransportEpoch
                 timingSession?.recordMilestone("play_admission", at: DispatchTime.now().uptimeNanoseconds,
                     fields: [.init("started", started)])
@@ -2301,74 +2438,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc
-    private func playCurrentPatternPressed(_ sender: Any?) {
-        let timingSession = beginPlayTimingSession()
-        cancelTimingEdit()
-        guard !playbackEngine.state.isPlaying,
-              TrackerTransportCommandAvailability.canPlayCurrentPattern(
-                  metadata: displayedMetadata,
-                  currentPatternIndex: currentPatternIndex,
-                  isPlaybackActive: playbackEngine.state.isPlaying
-              ),
-              prepareEditablePlaybackSnapshotForPlayIfNeeded(timingSession: timingSession) else {
-            syncControlPanelView()
-            finishPlayTimingSession(timingSession, context: nil)
-            return
-        }
-        let context = measuredCurrentPatternLoopStartContext(timingSession: timingSession)
-        guard context != nil else {
-            syncControlPanelView()
-            finishPlayTimingSession(timingSession, context: nil)
-            return
-        }
-        cancelNoteAuditionForDocumentTransition()
-        let enginePlayStart = timingSession?.beginPhase()
-        playbackEngine.playCurrentPatternLoop(from: context, timingSession: timingSession)
-        timingSession?.recordPhase(
-            "app_delegate_play_current_pattern_to_playback_engine",
-            startedAt: enginePlayStart,
-            fields: [PlaybackTimingTraceField("is_playing_after", playbackEngine.state.isPlaying)]
-        )
-        let controlPanelStart = timingSession?.beginPhase()
-        syncControlPanelView()
-        timingSession?.recordPhase("control_panel_sync_after_play_current_pattern", startedAt: controlPanelStart)
-        finishPlayTimingSession(timingSession, context: context)
-    }
-
-    @objc
     private func stopPressed(_ sender: Any?) {
+        guard !isStoppingTrackerPlayback else { return }
+        let epoch = playbackEngine.timingTransportEpoch
+        let run = playbackEngine.state.isPlaying ? admittedTrackerPlay : nil
+        if playbackEngine.state.mode != .stopped {
+            spaceReplay = .unavailable("Replay unavailable", help: "No current native Stop row. Choose a start from this menu.")
+        }
+        trackerStop = (playbackEngine.state.mode != .stopped, nil)
+        trackerPlayIntent = nil
+        pendingTrackerPosition = nil
+        defer {
+            trackerStop = nil
+            syncControlPanelView()
+        }
         cancelNoteAuditionForDocumentTransition()
+        guard playbackEngine.timingTransportEpoch == epoch else { return }
         playbackEngine.stop()
+        guard let run, run.epoch == epoch, playbackEngine.timingTransportEpoch == epoch + 1,
+              playbackEngine.state.mode == .stopped, run.intent.identity == trackerPlaybackIdentity,
+              let position = trackerStop?.capture else { return }
+        let context = PlaybackStartContext(moduleTitle: run.intent.origin.context.moduleTitle,
+            songPosition: position.orderIndex, patternIndex: position.patternIndex, row: position.rowIndex)
+        let isolated = run.intent.origin.isolated
+        guard let origin = validatedTrackerOrigin(context, isolated: isolated, checkingPlaybackSong: true) else { return }
+        if isolated && position.rowIndex != 0 {
+            spaceReplay = .unavailable("Isolated replay: 00 only",
+                help: "Exact replay at \(trackerOriginDescription(origin, loopEnabled: true)) is unavailable. Choose Play Current Pattern at 00.")
+        } else {
+            spaceReplay = .captured(origin)
+        }
+    }
+
+    private func reconcileTrackerPlaybackStop() {
+        let position = playbackEngine.currentPosition
+        if let trackerStop {
+            guard trackerStop.wasActive else { return }
+            // This observation already belongs to the quiesced host. An in-range
+            // coordinate identifies a row, independent of retired fault records.
+            if let follow = playbackEngine.currentPublishedFollowPosition,
+               follow.source == .cMixerSampleTime, follow.sampleTimeStatus == "in_range",
+               let frame = follow.sampleTimeFrame, frame >= 0, follow.position == position,
+               min(follow.position.orderIndex, follow.position.patternIndex, follow.position.rowIndex) >= 0 {
+                self.trackerStop?.capture = follow.position
+            }
+        } else {
+            spaceReplay = .firstStart
+        }
+        admittedTrackerPlay = nil
+        if let position { applyStoppedPlaybackPosition(position) } else { syncControlPanelView() }
+    }
+
+    private func invalidateReplayAfterPlaybackFailure() {
+        resetTrackerPlaybackSession()
+        spaceReplay = .unavailable("Replay unavailable", help: "Playback failed. Choose a start to try again.")
         syncControlPanelView()
     }
 
-    private func handleSpacebarTransportShortcut() -> Bool {
-        guard displayedMetadata != nil else {
-            return false
+    private func resetTrackerPlaybackSession() {
+        trackerPlayIntent = nil
+        pendingTrackerPosition = nil
+        admittedTrackerPlay = nil
+        trackerStop?.capture = nil
+        spaceReplay = .firstStart
+    }
+
+    private func discardReplayAfterArrangementEdit() {
+        spaceReplay = .unavailable("Arrangement changed", help: "The replay destination was cleared. Choose a start.")
+    }
+
+    private func cancelPendingTrackerPlayback() {
+        if isTrackerPlaybackPreparing, !playbackEngine.state.isPlaying {
+            stopPressed(nil)
         }
-        cancelTimingEdit()
-        if playbackEngine.state.isPlaying || playbackEngine.isPreparingPlayback {
-            cancelNoteAuditionForDocumentTransition()
-            playbackEngine.stop()
-            syncControlPanelView()
-            return true
+    }
+
+    private func handleSpacebarTransportShortcut(isRepeat: Bool) -> Bool {
+        guard displayedMetadata?.type == "XM" else { return false }
+        if !isRepeat && !isStoppingTrackerPlayback {
+            if playbackEngine.state.mode != .stopped || isTrackerPlaybackPreparing {
+                stopPressed(nil)
+            } else {
+                startTrackerPlayback(.space)
+            }
         }
-        let heartbeat = PlaybackMainThreadHeartbeatProbe.begin()
-        let timingSession = beginPlayTimingSession()
-        guard prepareEditablePlaybackSnapshotForPlayIfNeeded(timingSession: timingSession) else {
-            syncControlPanelView()
-            recordPlayHeartbeat(heartbeat, timingSession: timingSession)
-            finishPlayTimingSession(timingSession, context: nil)
-            return true
-        }
-        let context = measuredPlaybackStartContext(timingSession: timingSession)
-        cancelNoteAuditionForDocumentTransition()
-        requestPreparedPlayback(from: context, timingSession: timingSession, heartbeat: heartbeat)
         return true
     }
 
     @objc
     private func loopToggled(_ sender: Any?) {
+        cancelPendingTrackerPlayback()
         if let button = sender as? NSButton {
             isLoopPlaybackEnabled = button.state == .on
         } else {
@@ -2502,15 +2661,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return .navigation
     }
 
-    private func prepareEditablePlaybackSnapshotForPlayIfNeeded(timingSession: PlaybackTimingTraceSession?) -> Bool {
-        guard !playbackEngine.state.isPlaying,
-              loadedMetadata == nil,
-              let document = blankDocument else {
-            return true
-        }
+    private func prepareEditablePlaybackSnapshotForPlayIfNeeded(
+        _ intent: TrackerPlayIntent, timingSession: PlaybackTimingTraceSession?
+    ) {
+        guard trackerPlayIntent?.id == intent.id, let revision = intent.contentRevision,
+              let document = blankDocument else { return }
+        if preparedEditablePlaybackIdentity == intent.identity,
+           preparedEditablePlaybackRevision == revision, playbackEngine.song != nil { return }
 
-        if preparedEditablePlaybackIdentity == editableDocumentIdentity,
-           preparedEditablePlaybackRevision == editableContentRevision, playbackEngine.song != nil { return true }
         let buildStart = timingSession?.beginPhase()
         let song = EditablePlaybackSongBuilder.build(from: document)
         timingSession?.recordPhase(
@@ -2520,16 +2678,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         )
 
         let loadStart = timingSession?.beginPhase()
-        playbackEngine.loadEditableSnapshot(song: song, identity: editableDocumentIdentity,
-            startContext: currentPlaybackStartContext(), loopEnabled: isLoopPlaybackEnabled, timingSession: timingSession)
-        preparedEditablePlaybackIdentity = editableDocumentIdentity
-        preparedEditablePlaybackRevision = editableContentRevision
+        playbackEngine.loadEditableSnapshot(song: song, identity: intent.identity,
+            startContext: intent.snapshotContext, loopEnabled: intent.loopEnabled, timingSession: timingSession)
+        if trackerPlayIntent?.id == intent.id {
+            preparedEditablePlaybackIdentity = intent.identity
+            preparedEditablePlaybackRevision = revision
+        }
         timingSession?.recordPhase(
             "editable_playback_engine_load_snapshot",
             startedAt: loadStart,
             fields: PlaybackTimingTraceFields.playbackSong(song)
         )
-        return true
     }
 
     private func currentPlaybackStartContext() -> PlaybackStartContext? {
@@ -2566,22 +2725,105 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         )
     }
 
+    private var trackerSelectedOrder: Int { blankDocument?.currentPosition ?? selectedSongPositionIndex }
+
+    private func resolveTrackerPlaybackOrigin(_ command: TrackerStartCommand) -> TrackerPlaybackOrigin? {
+        if command == .play {
+            return currentPlaybackStartContext().map { .init(context: $0, isolated: false) }
+        }
+        if command == .currentPattern {
+            return currentPatternLoopStartContext().map { .init(context: $0, isolated: true) }
+        }
+        if command == .space {
+            switch spaceReplay {
+            case let .captured(origin):
+                return validatedTrackerOrigin(origin.context, isolated: origin.isolated, checkingPlaybackSong: false)
+            case .unavailable: return nil
+            case .firstStart: break
+            }
+        }
+        let order = command == .song ? 0 : trackerSelectedOrder
+        guard let metadata = displayedMetadata, metadata.orderTable.indices.contains(order) else { return nil }
+        let pattern = metadata.orderTable[order]
+        guard command != .cursor || currentPatternIndex == pattern else { return nil }
+        let position = PlaybackPosition(orderIndex: order, patternIndex: pattern, rowIndex: command == .cursor ? cursor.row : 0)
+        return TrackerPlaybackStartContextResolver.exactContext(metadata: metadata, position: position, isolated: false)
+            .map { .init(context: $0, isolated: false) }
+    }
+
+    private func validatedTrackerOrigin(
+        _ context: PlaybackStartContext, isolated: Bool, checkingPlaybackSong: Bool
+    ) -> TrackerPlaybackOrigin? {
+        let position = PlaybackPosition(orderIndex: context.songPosition, patternIndex: context.patternIndex, rowIndex: context.row)
+        guard let metadata = displayedMetadata,
+              let exact = TrackerPlaybackStartContextResolver.exactContext(metadata: metadata, position: position, isolated: isolated)
+        else { return nil }
+        if checkingPlaybackSong {
+            guard let song = playbackEngine.song else { return nil }
+            if isolated {
+                guard song.patternsByIndex[position.patternIndex]?.rows.indices.contains(position.rowIndex) == true else { return nil }
+            } else {
+                guard song.position(orderIndex: position.orderIndex, rowIndex: position.rowIndex) == position else { return nil }
+            }
+        }
+        return .init(context: exact, isolated: isolated)
+    }
+
+    private func presentUnavailableTrackerStart(_ command: TrackerStartCommand) {
+        if command == .space {
+            if case .captured = spaceReplay { discardReplayAfterArrangementEdit() }
+            syncControlPanelView()
+            return
+        }
+        guard command != .play && command != .currentPattern else { return }
+        let alert = NSAlert()
+        alert.messageText = command == .cursor ? "Play from Cursor Unavailable" : "Start Unavailable"
+        if command == .cursor, let metadata = displayedMetadata, metadata.orderTable.indices.contains(trackerSelectedOrder),
+           metadata.orderTable[trackerSelectedOrder] != currentPatternIndex {
+            alert.informativeText = String(format: "POS %02ld uses PTN %03ld. Select that pattern or use Play Current Pattern at 00.",
+                                           trackerSelectedOrder, metadata.orderTable[trackerSelectedOrder])
+        } else {
+            alert.informativeText = "Select a playable order and use Restart Selected Order."
+        }
+        presentTopLevelDocumentAlert(alert)
+    }
+
+    private func trackerOriginDescription(_ origin: TrackerPlaybackOrigin, loopEnabled: Bool) -> String {
+        let context = origin.context
+        let scope = origin.isolated ? "Pattern" : loopEnabled ? "Loop" : "Song"
+        return String(format: "%@ %02ld/%03ld/%02lX", scope, context.songPosition, context.patternIndex, context.row)
+    }
+
+    private func syncTrackerTransportDestination() {
+        guard let panel = controlPanelView else { return }
+        let coordinateHelp = "Playback origin. Order / pattern / hexadecimal row."
+        let canChooseStart = canStartTrackerPlayback && displayedMetadata?.type == "XM"
+        let title: String
+        let help: String
+        if let intent = trackerPlayIntent {
+            title = "Starting " + trackerOriginDescription(intent.origin, loopEnabled: intent.loopEnabled)
+            help = coordinateHelp
+        } else if playbackEngine.state.isPlaying, let run = admittedTrackerPlay {
+            title = "From " + trackerOriginDescription(run.intent.origin, loopEnabled: run.intent.loopEnabled)
+            help = coordinateHelp
+        } else if case let .unavailable(message, detail) = spaceReplay {
+            title = message
+            help = detail
+        } else if let origin = resolveTrackerPlaybackOrigin(.space) {
+            title = "Space " + trackerOriginDescription(origin, loopEnabled: isLoopPlaybackEnabled)
+            help = "Space starts here. " + coordinateHelp
+        } else {
+            title = canChooseStart ? "Choose a start" : "Play options"
+            help = "Choose an explicit playback start."
+        }
+        panel.applyTransportDestination(title, help: help, canChooseStart: canChooseStart)
+    }
+
     private func measuredPlaybackStartContext(timingSession: PlaybackTimingTraceSession?) -> PlaybackStartContext? {
         let start = timingSession?.beginPhase()
         let context = currentPlaybackStartContext()
         timingSession?.recordPhase(
             "app_play_start_context_resolution",
-            startedAt: start,
-            fields: PlaybackTimingTraceFields.playbackStartContext(context)
-        )
-        return context
-    }
-
-    private func measuredCurrentPatternLoopStartContext(timingSession: PlaybackTimingTraceSession?) -> PlaybackStartContext? {
-        let start = timingSession?.beginPhase()
-        let context = currentPatternLoopStartContext()
-        timingSession?.recordPhase(
-            "app_play_current_pattern_context_resolution",
             startedAt: start,
             fields: PlaybackTimingTraceFields.playbackStartContext(context)
         )
@@ -2780,6 +3022,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func applySongPosition(_ proposedPosition: Int, in metadata: ParsedModuleMetadata,
                                    resetCursor: Bool = true, preparePlayback: Bool = true) {
+        if preparePlayback { cancelPendingTrackerPlayback() }
         let clampedPosition = clampedSongPosition(proposedPosition, songLength: metadata.songLength)
         selectedSongPositionIndex = clampedPosition
         if let patternIndex = displayedPatternIndex(in: metadata, songPosition: clampedPosition) {
@@ -2915,12 +3158,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return
         }
 
+        let oldRow = cursor.row
         cursor.move(command, rowCount: pattern.rowCount, channelCount: pattern.channels)
+        if cursor.row != oldRow { cancelPendingTrackerPlayback() }
         renderCurrentPattern(metadata: metadata)
     }
 
     private func currentEditableTrackerEditTarget() -> EditableTrackerEditTarget? {
-        guard isEditModeEnabled, loadedMetadata == nil, let blankDocument,
+        guard isEditModeEnabled, !isTrackerPlaybackPreparing, !isStoppingTrackerPlayback,
+              loadedMetadata == nil, let blankDocument,
               let version = currentEditableDocumentEditVersion,
               !hasConflictingDocumentPresentation else { return nil }
         let loopEpoch: UInt64?
@@ -3507,10 +3753,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
             content = ControlPanelContent()
         }
-        content.isPlaybackPreparing = playbackEngine.isPreparingPlayback
+        content.isPlaybackPreparing = isTrackerPlaybackPreparing
         content.songTimeTooltip = songDuration.tooltip
         content.timing = timingPresentation(initial: content.timing.initial)
         controlPanelView?.apply(content)
+        if isStoppingTrackerPlayback { controlPanelView?.playButton.isEnabled = false }
+        syncTrackerTransportDestination()
     }
 
     private func syncTimingControls(endingEdit: NSTextField? = nil) {

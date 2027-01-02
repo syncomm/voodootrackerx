@@ -68,10 +68,12 @@ final class ControlPanelView: NSView {
     let stopButton = ControlPanelView.makeButton(title: "STOP", symbolName: "stop.fill")
     let loopButton = ControlPanelView.makeToggleButton(title: "LOOP", symbolName: "repeat")
     let editModeButton = ControlPanelView.makeToggleButton(title: "EDIT", symbolName: "record.circle")
+    let transportStartsButton = ControlPanelView.makeButton(title: "Play options", symbolName: "chevron.down", width: 188)
+    let transportStartsMenu = NSMenu(title: "Play options")
     let topAccentLine = NSView()
     let bottomEdgeLine = NSView()
     private(set) var groupSeparatorViews = [NSView]()
-    let songTitleField = ControlPanelView.makeReadoutField(width: nil, minimumWidth: Sizing.songTitleMinimumWidth, alignment: .center)
+    let songTitleField = ControlPanelView.makeReadoutField(width: nil, minimumWidth: 42, alignment: .center)
     let songTimeField = ControlPanelView.makeReadoutField(width: Sizing.songTimeWidth, alignment: .center)
     let songLengthField = ControlPanelView.makeReadoutField(width: Sizing.songLengthWidth, alignment: .center)
     let songPositionField = ControlPanelView.makeReadoutField(width: Sizing.songPositionWidth, alignment: .center, role: .interactive)
@@ -153,6 +155,20 @@ final class ControlPanelView: NSView {
             let tooltip = "\(description) \(label)\(instruction)"
             if field.toolTip != tooltip { field.toolTip = tooltip }
         }
+    }
+
+    func applyTransportDestination(_ title: String, help: String, canChooseStart: Bool) {
+        guard transportStartsButton.title != title || transportStartsButton.toolTip != help ||
+              transportStartsButton.isEnabled != canChooseStart else { return }
+        transportStartsButton.title = title
+        transportStartsButton.toolTip = help
+        transportStartsButton.setAccessibilityLabel(title)
+        transportStartsButton.setAccessibilityHelp(help)
+        transportStartsButton.isEnabled = canChooseStart
+    }
+
+    @objc private func showTransportStarts(_ sender: NSButton) {
+        transportStartsMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
     }
 
     func cancelTimingEditing() {
@@ -282,6 +298,9 @@ final class ControlPanelView: NSView {
         patternRowCountField.stringValue = "64"
         channelCountField.stringValue = "8"
         playButton.toolTip = "Play"
+        transportStartsButton.target = self
+        transportStartsButton.action = #selector(showTransportStarts(_:))
+        transportStartsButton.cell?.lineBreakMode = .byTruncatingTail
         stopButton.toolTip = "Stop playback"
         loopButton.toolTip = "Loop current pattern on next Play"
         editModeButton.toolTip = "Toggle edit mode"
@@ -305,7 +324,7 @@ final class ControlPanelView: NSView {
     }
 
     private func makeTopRow() -> NSView {
-        let transportButtons = NSStackView(views: [playButton, stopButton, loopButton, editModeButton])
+        let transportButtons = NSStackView(views: [playButton, stopButton, loopButton, editModeButton, transportStartsButton])
         transportButtons.translatesAutoresizingMaskIntoConstraints = false
         transportButtons.orientation = .horizontal
         transportButtons.alignment = .centerY
@@ -489,12 +508,12 @@ final class ControlPanelView: NSView {
         return pair
     }
 
-    private static func makeButton(title: String, symbolName: String? = nil) -> NSButton {
+    private static func makeButton(title: String, symbolName: String? = nil, width: CGFloat = Sizing.primaryButtonMinimumWidth) -> NSButton {
         let button = NSButton(title: title, target: nil, action: nil)
         button.setButtonType(.momentaryPushIn)
         TrackerThemeStyling.applyButtonChrome(button, accentColor: TrackerTheme.legacyDark.text)
         applySymbol(symbolName, to: button)
-        button.widthAnchor.constraint(equalToConstant: Sizing.primaryButtonMinimumWidth).isActive = true
+        button.widthAnchor.constraint(equalToConstant: width).isActive = true
         return button
     }
 

@@ -321,6 +321,36 @@ Play Current Pattern starts the displayed/selected pattern from row 0 as an
 isolated loop. It must not assign that pattern into the order table, reset the
 selected POS/order, or change pattern data.
 
+## Space replay and explicit starts
+
+The bounded C17-05 Space replay contract is **CLOSED**.
+
+With the tracker focused, Space starts a selected order at row `00` in loaded
+and editable XM. During playback or preparation, Space stops or cancels once.
+Held Space key repeats are consumed. After an explicit Stop of an admitted run,
+Space cold-starts the exact captured native order occurrence, pattern and row
+at tick zero when the coordinate remains valid. The Play options control
+shows the origin and scope, with a hexadecimal row. Stopped navigation and
+cell edits preserve the destination. A new admitted start supersedes it.
+Successful document replacement clears the destination. An arrangement change
+that invalidates the destination requires an explicit start.
+
+An in-range Stop coordinate identifies a musical row. Observable playback
+failure, unavailable or terminal manual capture, and stale or unmappable
+targets require an explicit start. After a clean natural ending, Space starts
+the selected order at `00` again. Stop reconciliation and replay create no
+authored edit or Undo entry.
+
+Play options offers **Play from Cursor** when the viewed pattern matches the
+selected order's reference, **Restart Selected Order** at `00`, and
+**Restart Song** at order `00`, row `00`. Song starts use the LOOP setting
+at request time. An assigned-order Loop plays the selected suffix before
+wrapping to `00`.
+
+Space can replay an isolated Stop at row `00` when the captured anchor and
+pattern are valid. A later isolated row requires the explicit **Play Current
+Pattern at 00** action.
+
 ## Speed and BPM
 
 Speed is ticks per row. BPM is beats per minute. In a stopped editable song,

@@ -4,6 +4,330 @@ import XCTest
 #if DEBUG
 @MainActor
 final class AppDocumentEditTests: XCTestCase {
+    func testSpaceColdReplaysExactRepeatedOrderInLoadedLinearAndAmiga() async throws {
+        for linear in [true, false] {
+            let app = try AppEditHarness()
+            defer { app.close() }
+            var data = try EditableXMWriter().data(from: spaceReplayFixture())
+            if !linear { data[74] = 0 }
+            let source = try writeTimingFixture(data)
+            app.delegate.loadModuleForTesting(from: source)
+            XCTAssertEqual(app.engine.song?.usesLinearFrequencyTable, linear)
+            let revision = app.delegate.contentRevisionForTesting
+            try selectReplayOrder(2, in: app)
+            try app.focusTracker()
+            try app.windowKey(125, "")
+            for modifiers: NSEvent.ModifierFlags in [.command, .control, .option, .shift, .function] {
+                try app.windowKey(49, " ", modifiers: modifiers)
+                XCTAssertEqual(app.engine.state.mode, .stopped)
+            }
+            try app.windowKey(49, " ", repeatKey: true)
+            XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 02/000/00")
+            try app.windowKey(49, " ")
+            try await app.waitUntil { app.engine.state.isPlaying }
+            try app.windowKey(49, " ", repeatKey: true)
+            XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 2, patternIndex: 0, rowIndex: 0))
+            _ = app.renderThrough(2880, from: 0) // The next unrendered sample belongs to row 01.
+            XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 0)
+            try app.windowKey(49, " ")
+            XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 2, patternIndex: 0, rowIndex: 1))
+            XCTAssertEqual(app.delegate.trackerCursorForTesting.row, 1)
+            try app.windowKey(49, " ", repeatKey: true)
+            XCTAssertEqual(app.engine.state.mode, .stopped)
+
+            try selectReplayOrder(0, in: app)
+            try app.windowKey(125, "")
+            try app.windowKey(125, "")
+            XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 02/000/01")
+            try app.windowKey(49, " ")
+            try await app.waitUntil { app.engine.state.isPlaying }
+            let pcm = app.output.renderForTesting(frameCount: 256)
+            let head = try XCTUnwrap(app.output.runtimePlaybackHead())
+            XCTAssertEqual(head.follow.position, .init(orderIndex: 2, patternIndex: 0, rowIndex: 1))
+            XCTAssertEqual(head.follow.tickInRow, 0)
+            XCTAssertEqual(head.timing, .init(speed: 3, bpm: 150))
+            XCTAssertTrue(pcm.suffix(64).allSatisfy { $0 < 0 })
+            try app.send(ApplicationMenuBuilder.Actions.stop)
+            XCTAssertTrue(app.window.window?.firstResponder === app.text)
+            XCTAssertNil(app.delegate.editableDocumentForTesting)
+            XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+            XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+            XCTAssertEqual(try Data(contentsOf: source), data)
+        }
+    }
+
+    func testEditableSpaceRetainsStopAcrossEditsAndFiniteAndReentrantLoopCancellation() async throws {
+        let queue = DispatchQueue(label: "public.space.replay.cancel")
+        let app = try AppEditHarness(queue: queue)
+        defer { app.close() }
+        let source = try writeTimingFixture(EditableXMWriter().data(from: spaceReplayFixture()))
+        app.delegate.loadModuleForTesting(from: source)
+        app.controls.playButton.performClick(nil)
+        try await app.waitUntil { app.engine.state.isPlaying }
+        _ = app.renderThrough(3000, from: 0)
+        app.controls.stopButton.performClick(nil)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/01")
+        try app.send(ApplicationMenuBuilder.Actions.makeEditableCopy)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/00")
+        try await app.dismissSheet("OK")
+        try selectReplayOrder(2, in: app)
+        app.controls.loopButton.performClick(nil)
+        try app.focusTracker()
+        try app.windowKey(125, "")
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 2, patternIndex: 0, rowIndex: 0))
+        _ = app.renderThrough(3000, from: 0)
+        app.controls.stopButton.performClick(nil)
+        XCTAssertEqual(try app.document().currentPosition, 2)
+        try selectReplayOrder(0, in: app)
+        try app.windowKey(125, "")
+        try app.windowKey(125, "")
+        app.controls.editModeButton.performClick(nil)
+        let beforeEntry = app.delegate.contentRevisionForTesting
+        try app.windowKey(7, "x")
+        let revision = app.delegate.contentRevisionForTesting
+        XCTAssertEqual(revision, beforeEntry + 1)
+        let editCursor = app.delegate.trackerCursorForTesting
+        try app.checkHistory(undo: "Enter Note")
+        app.controls.loopButton.performClick(nil)
+
+        let resume = DispatchSemaphore(value: 0)
+        queue.async { _ = resume.wait(timeout: .now() + 5) }
+        defer { resume.signal() }
+        try app.windowKey(49, " ")
+        XCTAssertTrue(app.engine.isPreparingPlayback)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Starting Song 02/000/01")
+        try app.windowKey(49, " ", repeatKey: true)
+        XCTAssertTrue(app.engine.isPreparingPlayback)
+        try app.windowKey(49, " ")
+        XCTAssertFalse(app.engine.isPreparingPlayback)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 02/000/01")
+        app.controls.loopButton.performClick(nil)
+        let cancelled = expectation(description: "Space cancels the synchronous Loop wait")
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                defer { cancelled.fulfill() }
+                XCTAssertFalse(app.engine.isPreparingPlayback)
+                XCTAssertFalse(app.controls.playButton.isEnabled)
+                XCTAssertTrue(app.controls.stopButton.isEnabled)
+                XCTAssertEqual(app.controls.transportStartsButton.title, "Starting Loop 02/000/01")
+                do {
+                    try app.send(ApplicationMenuBuilder.Actions.play, validate: false)
+                    try app.windowKey(49, " ")
+                    try app.windowKey(49, " ", repeatKey: true)
+                } catch { XCTFail(error.localizedDescription) }
+            }
+        }
+        try app.windowKey(49, " ")
+        timer.invalidate()
+        await fulfillment(of: [cancelled], timeout: 1)
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        XCTAssertEqual(app.delegate.trackerCursorForTesting, editCursor)
+        XCTAssertEqual(app.delegate.contentRevisionForTesting, revision)
+        XCTAssertEqual(try app.document().currentPosition, 0)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Loop 02/000/01")
+
+        resume.signal()
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 2, patternIndex: 0, rowIndex: 1))
+        let pcm = app.output.renderForTesting(frameCount: 256)
+        XCTAssertEqual(app.output.runtimePlaybackHead()?.follow.tickInRow, 0)
+        XCTAssertTrue(pcm.suffix(64).allSatisfy { $0 < 0 })
+        queue.sync {}
+        _ = app.renderThrough(7200, from: 256)
+        XCTAssertEqual(app.output.runtimePlaybackHead()?.follow.position, .init(orderIndex: 2, patternIndex: 0, rowIndex: 0))
+        app.controls.stopButton.performClick(nil)
+        try app.checkHistory(undo: "Enter Note")
+        try app.send(ApplicationMenuBuilder.Actions.showSongOrderEditor)
+        try app.orderButton("duplicateSelectedOrder:").performClick(nil)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Arrangement changed")
+        try app.send(ApplicationMenuBuilder.Actions.undoDocumentEdit)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Arrangement changed")
+    }
+
+    func testManualStopReplaysAnInRangeCoordinateAfterRetiringAnUnreportedFault() async throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        app.delegate.loadModuleForTesting(from: try writeTimingFixture(EditableXMWriter().data(from: spaceReplayFixture())))
+        func startAndLatchFault() async throws {
+            try selectReplayOrder(0, in: app)
+            try await app.waitUntil { app.engine.runtimeAdapterPlanDurationSeconds != nil }
+            try sendTrackerStart("Restart Selected Order", in: app)
+            XCTAssertTrue(app.engine.state.isPlaying)
+            XCTAssertFalse(app.output.hasRuntimeUserLoop, "This exercises the compatible full-plan route")
+            _ = app.renderThrough(3000, from: 0)
+            let sample = try XCTUnwrap(app.engine.song?.instrumentsByIndex[1]?.samples.first)
+            for channel in 1...256 {
+                app.output.trigger(AudioVoiceRequest(sample: sample, note: 49, channel: channel))
+            }
+            XCTAssertEqual(app.output.snapshotForTesting().loadedVoiceCount, 256)
+            XCTAssertTrue(app.output.renderForTesting(frameCount: 64).allSatisfy { $0 == 0 })
+            XCTAssertEqual(app.output.runtimePlaybackHead()?.follow.sampleTimeStatus, "in_range")
+        }
+        try await startAndLatchFault()
+        try app.send(ApplicationMenuBuilder.Actions.stop)
+        XCTAssertEqual(app.engine.currentPublishedFollowPosition?.sampleTimeStatus, "in_range")
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/01")
+        XCTAssertNil(app.window.window?.attachedSheet)
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        try await app.waitUntil { app.engine.state.isPlaying }
+        XCTAssertEqual(app.engine.currentPosition?.rowIndex, 1)
+        XCTAssertTrue(app.output.renderForTesting(frameCount: 256).suffix(64).allSatisfy { $0 < 0 })
+        app.controls.stopButton.performClick(nil)
+
+        try await startAndLatchFault()
+        app.engine.advanceOneTick()
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Replay unavailable")
+        try await app.dismissSheet("OK")
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        try sendTrackerStart("Restart Selected Order", in: app)
+        try await app.waitUntil { app.engine.state.isPlaying }
+        XCTAssertEqual(app.engine.currentPosition?.rowIndex, 0)
+    }
+
+    func testTrackerStartChoicesPreserveIsolationAndResetAfterNaturalCompletion() async throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        app.delegate.installEditableCopyForTesting(spaceReplayFixture())
+        try selectReplayOrder(2, in: app)
+        let selector = app.controls.patternSelector
+        selector.selectItem(withTitle: "002")
+        XCTAssertTrue(selector.sendAction(try XCTUnwrap(selector.action), to: selector.target))
+        try sendTrackerStart("Play from Cursor", in: app)
+        let sheet = try XCTUnwrap(app.window.window?.attachedSheet)
+        XCTAssertTrue(app.views(in: sheet.contentView).compactMap { $0 as? NSTextField }
+            .contains { $0.stringValue.contains("POS 02 uses PTN 000") })
+        try await app.dismissSheet("OK")
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        XCTAssertEqual(try app.document().currentPosition, 2)
+        XCTAssertEqual(try app.document().currentPatternIndex, 2)
+
+        try sendTrackerStart("Play Current Pattern at 00", in: app)
+        _ = app.output.renderForTesting(frameCount: 256)
+        app.controls.stopButton.performClick(nil)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Pattern 02/002/00")
+        try selectReplayOrder(0, in: app)
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 2, patternIndex: 2, rowIndex: 0))
+        _ = app.renderThrough(3000, from: 0)
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Isolated replay: 00 only")
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        XCTAssertEqual(try app.document().orderTable, [0, 1, 0])
+
+        try selectReplayOrder(2, in: app)
+        try app.windowKey(125, "")
+        try sendTrackerStart("Play from Cursor", in: app)
+        try await app.waitUntil { app.engine.state.isPlaying }
+        XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 2, patternIndex: 0, rowIndex: 1))
+        let tail = RuntimeCMixerSongEndTailPolicy.resolve(environment: [:]).tailFrames(sampleRate: 48_000)
+        _ = app.renderThrough(7200 + tail + 512, from: 0)
+        app.engine.advanceOneTick()
+        if app.engine.state.isPlaying { app.engine.finishRuntimeCMixerSongEndTailForTesting() }
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 02/000/00")
+        try sendTrackerStart("Restart Song", in: app)
+        try await app.waitUntil { app.engine.state.isPlaying }
+        XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 0, patternIndex: 0, rowIndex: 0))
+        XCTAssertFalse(try app.enabled(ApplicationMenuBuilder.Actions.undoDocumentEdit))
+    }
+
+    func testSpaceDiscardsReplayOnSuccessfulReplacementButKeepsItOnFailure() async throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        let fixture = spaceReplayFixture()
+        app.delegate.installEditableCopyForTesting(fixture)
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        try await app.waitUntil { app.engine.state.isPlaying }
+        _ = app.renderThrough(3000, from: 0)
+        app.controls.stopButton.performClick(nil)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/01")
+        let missing = URL(fileURLWithPath: "/private/tmp/vtx-c17-05-missing-\(UUID().uuidString).xm")
+        app.delegate.loadModuleForTesting(from: missing)
+        try await app.dismissSheet("OK")
+        try app.send(ApplicationMenuBuilder.Actions.newTrackerDocument)
+        try await app.dismissSheet("Cancel")
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/01")
+        XCTAssertTrue(try app.document().hasSameContent(as: fixture))
+
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        XCTAssertTrue(app.engine.isPreparingPlayback)
+        app.delegate.loadModuleForTesting(from: try writeTimingFixture(EditableXMWriter().data(from: fixture)))
+        XCTAssertFalse(app.engine.isPreparingPlayback)
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/00")
+        try app.send(ApplicationMenuBuilder.Actions.newTrackerDocument)
+        XCTAssertTrue(try app.document().hasSameContent(as: .makeDefault()))
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Space Song 00/000/00")
+    }
+
+    func testSpaceRequiresADeliberateStartAfterUnrenderedOrUnmappedStop() async throws {
+        let app = try AppEditHarness()
+        defer { app.close() }
+        app.controls.loopButton.performClick(nil)
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        XCTAssertTrue(app.engine.state.isPlaying)
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Replay unavailable")
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+
+        var data = try EditableXMWriter().data(from: spaceReplayFixture())
+        data[81] = 255 // The second order references a missing pattern in the source XM.
+        app.delegate.loadModuleForTesting(from: try writeTimingFixture(data))
+        XCTAssertEqual(app.engine.song?.orders.map(\.patternIndex), [0, 0])
+        app.controls.playButton.performClick(nil)
+        try await app.waitUntil { app.engine.state.isPlaying }
+        _ = app.renderThrough(10336, from: 0)
+        XCTAssertEqual(app.output.runtimePlaybackHead()?.follow.position, .init(orderIndex: 1, patternIndex: 0, rowIndex: 0))
+        app.controls.stopButton.performClick(nil)
+        XCTAssertEqual(app.engine.currentPublishedFollowPosition?.sampleTimeStatus, "in_range")
+        XCTAssertEqual(app.controls.transportStartsButton.title, "Replay unavailable")
+        try app.focusTracker()
+        try app.windowKey(49, " ")
+        XCTAssertEqual(app.engine.state.mode, .stopped)
+        try sendTrackerStart("Restart Song", in: app)
+        try await app.waitUntil { app.engine.state.isPlaying }
+        XCTAssertEqual(app.engine.currentPosition, .init(orderIndex: 0, patternIndex: 0, rowIndex: 0))
+    }
+
+    private func selectReplayOrder(_ order: Int, in app: AppEditHarness) throws {
+        let stepper = app.controls.songPositionStepper
+        stepper.integerValue = order
+        XCTAssertTrue(stepper.sendAction(try XCTUnwrap(stepper.action), to: stepper.target))
+    }
+
+    private func sendTrackerStart(_ title: String, in app: AppEditHarness) throws {
+        let item = try XCTUnwrap(app.controls.transportStartsMenu.items.first { $0.title == title })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+    }
+
+    private func spaceReplayFixture() -> BlankTrackerDocument {
+        let samples = [Float(0.25), -0.5].enumerated().map { index, amplitude in
+            makePlaybackSample(sampleIndex: index, pcm: Array(repeating: amplitude, count: 8), baseSampleRate: 8363,
+                loopStart: 0, loopLength: 8, loopType: 1, sourceBitDepthBits: 16,
+                sourceIsSignedPCM: true, sourceIsDeltaEncoded: true)
+        }
+        let rows: [[XMPatternEventCell]] = [
+            [.init(note: 49, instrument: 1, volumeColumn: 0, effectType: 0, effectParam: 0)],
+            [.init(note: 51, instrument: 1, volumeColumn: 0, effectType: 15, effectParam: 150)],
+            [.empty], [.empty]
+        ]
+        return BlankTrackerDocument(title: "VTX Space replay", songLength: 3, currentPosition: 0, restartPosition: 1,
+            currentPatternIndex: 0, tempo: 125, speed: 3, orderTable: [0, 1, 0], selection: .default,
+            instrumentPalette: [1: .init(index: 1, samples: samples, noteSampleMap: makeNoteSampleMap(overrides: [51: 1]))],
+            patterns: (0..<3).map { .init(index: $0, rowCount: rows.count, channels: 1, rows: rows) })
+    }
+
     func testFirstNoteBurstKeepsFreshTrackerHighlightAtItsInitialY() throws {
         let app = try AppEditHarness()
         defer { app.close() }

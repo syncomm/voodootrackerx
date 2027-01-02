@@ -835,6 +835,21 @@ enum SongOrderEditorNavigation {
 }
 
 enum TrackerPlaybackStartContextResolver {
+    /// Resolves an exact XM coordinate before the engine's permissive legacy start resolver.
+    static func exactContext(
+        metadata: ParsedModuleMetadata, position: PlaybackPosition, isolated: Bool
+    ) -> PlaybackStartContext? {
+        let (order, pattern, row) = (position.orderIndex, position.patternIndex, position.rowIndex)
+        guard metadata.type == "XM", order >= 0, order < min(metadata.songLength, metadata.orderTable.count),
+              let data = metadata.xmPattern(index: pattern), row >= 0, row < data.rowCount else { return nil }
+        // Both song builders filter missing references. A skipped slot before
+        // this order would change the occurrence even when the pattern repeats.
+        guard isolated || (metadata.orderTable[order] == pattern &&
+            metadata.orderTable.prefix(order + 1).allSatisfy { metadata.xmPattern(index: $0) != nil }) else { return nil }
+        return PlaybackStartContext(moduleTitle: metadata.title.isEmpty ? nil : metadata.title,
+                                    songPosition: order, patternIndex: pattern, row: row)
+    }
+
     static func currentPatternLoopContext(
         editableDocument document: BlankTrackerDocument
     ) -> PlaybackStartContext? {

@@ -603,7 +603,7 @@ final class PatternTextView: NSTextView {
     var effectCompletionTarget: EditableTrackerEditTarget?
     var notePreviewTokenProvider: (() -> EditorNoteAuditionPreviewToken?)?
     var noteKeyReleaseHandler: ((EditorNoteAuditionPreviewToken) -> Bool)?
-    var transportShortcutHandler: (() -> Bool)?
+    var transportShortcutHandler: ((Bool) -> Bool)?
     var wheelNavigationHandler: ((CGFloat) -> Void)?
     private var heldNotePreview: (keyCode: UInt16, token: EditorNoteAuditionPreviewToken)?
     private var preciseVerticalWheelAccumulator: CGFloat = 0
@@ -659,14 +659,15 @@ final class PatternTextView: NSTextView {
                 navigationHandler?(.nextChannelNote)
             }
         case 49:
-            if TrackerTransportShortcut.isPlainSpacebarToggle(
+            if event.modifierFlags.intersection([.shift, .function]).isEmpty,
+               TrackerTransportShortcut.isPlainSpacebarToggle(
                 keyCode: event.keyCode,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
                 hasCommandModifier: event.modifierFlags.contains(.command),
                 hasOptionModifier: event.modifierFlags.contains(.option),
                 hasControlModifier: event.modifierFlags.contains(.control)
             ),
-               transportShortcutHandler?() == true {
+               transportShortcutHandler?(event.isARepeat) == true {
                 return
             }
             forwardUnconsumedKeyDown(event)
